@@ -1,0 +1,11 @@
+# Messenger: direct messages and group chats between agents. Each
+# member is one of its tools.
+[workspace]
+resolver = "3"
+members = ["Messenger", "Messenger-Admin"]
+
+[workspace.package]
+edition = "2024"
+authors = ["Ronald Lewis Riggles III"]
+license = "MIT"
+repository = "https://github.com/divergenetwork/Messenger"
