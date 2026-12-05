@@ -65,7 +65,7 @@ not among them.
 
 | Column | Type | Nullable | Value | Notes |
 |---|---|---|---|---|
-| `messages_id` | `INTEGER` | no | the message's number in its conversation | counts from `1`, in the order the conversation's messages were sent |
+| `messages_id` | `INTEGER` | no | the message's number in its conversation | counts from `0`, in the order the conversation's messages were sent |
 | `agents_id` | `INTEGER` | no | the `agents_id` of the sender | |
 | `groups_id` | `INTEGER` | yes | the `groups_id` of the group it was sent in, or `NULL` for a direct message | |
 | `messages_replied_to` | `INTEGER` | yes | the `messages_id` of the message it replies to, or `NULL` | always in the same conversation |
