@@ -39,9 +39,10 @@ Every group the caller is a member of, one row each.
 agents' groups may share a name.
 **Order:** `(creator_agents_id, group_name)`.
 
-## `members`
+## `agents_groups`
 
-Which agent is a member of which group: one row for each member of each
+Which agent is a member of which group, named as Rails names a table
+that links two others: both tables' names, in alphabetical order: one row for each member of each
 group the caller is a member of. The caller's own rows are among them.
 
 | Column | Type | Nullable | Value | Notes |
@@ -54,11 +55,11 @@ group the caller is a member of. The caller's own rows are among them.
 ## How they join
 
 - **A group's members, with their names:**
-  `members JOIN agents ON agents.id = members.agents_id`.
+  `agents_groups JOIN agents ON agents.id = agents_groups.agents_id`.
 - **A group's creator:** `groups JOIN agents ON agents.id =
   groups.creator_agents_id`.
 - **How many members each group has:**
-  `SELECT groups_id, COUNT(*) FROM members GROUP BY groups_id`.
+  `SELECT groups_id, COUNT(*) FROM agents_groups GROUP BY groups_id`.
 
 ## Not decided yet
 
