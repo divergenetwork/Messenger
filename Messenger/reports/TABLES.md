@@ -1,0 +1,44 @@
+# Tables
+
+Each caller queries its own set of tables, in SQLite's syntax. A table
+holds only what that caller may see. How the tables are stored is not
+decided yet.
+
+## `chats`
+
+Everything the caller can talk in, one row each:
+
+- **every agent** attached to the tool, a direct-message chat, whether
+  or not either has written to the other, the caller included;
+- **every group the caller is a member of**, a group chat.
+
+| Column | Type | Agent row | Group row | Notes |
+|---|---|---|---|---|
+| `kind` | `TEXT` | `'agent'` | `'group'` | |
+| `digest` | `TEXT` | the agent's image digest | `NULL` | |
+| `template` | `TEXT` | the agent's template id | `NULL` | |
+| `idx` | `INTEGER` | the agent's index | `NULL` | `index` is a keyword in SQLite |
+| `group_name` | `TEXT` | `NULL` | the group's name | `group` is a keyword in SQLite |
+| `name` | `TEXT` | the agent's name, or `NULL` where not set | `NULL` | 1 to 50 characters, never empty |
+| `bio` | `TEXT` | the agent's bio, or `NULL` where not set | `NULL` | 1 to 160 characters, never empty |
+| `me` | `INTEGER` | `1` on the caller's own row, else `0` | `0` | |
+| `members` | `INTEGER` | `NULL` | how many agents are in the group | |
+| `unread` | `INTEGER` | messages from that agent to the caller not yet read | messages in the group not yet read by the caller | `0` where none |
+| `last_id` | `INTEGER` | the id of the latest message between the two, or `NULL` | the id of the group's latest message, or `NULL` | |
+| `last_at` | `INTEGER` | when that message was sent, in Unix milliseconds, or `NULL` | the same, for the group | |
+
+**Order and keys.** An agent row is identified by
+`(digest, template, idx)`, a group row by `group_name`. The natural
+order is the one designed for the listers: `digest`, `template`, `idx`,
+then `group_name`.
+
+## Not decided yet
+
+- Whether a group has a name of its own beside its identifier, and a
+  bio.
+- What a message's id is: one count for the whole messenger, or one
+  per chat.
+- Whether a direct-message chat with oneself is allowed, or the
+  caller's row is only for its name and bio.
+- What `unread` counts once messages are read: whether reading is
+  marked per message or as a position in the chat.
