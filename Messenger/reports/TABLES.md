@@ -4,8 +4,8 @@ Each caller queries its own set of tables, in SQLite's syntax. A table
 holds only what that caller may see. How the tables are stored is not
 decided yet.
 
-An agent is named by its `id`; a group by its creator's `id` and its
-name.
+Each agent and each group has an `id`. A column that points to one is
+named for its table: `<table>_id`.
 
 ## `agents`
 
@@ -30,12 +30,14 @@ Every group the caller is a member of, one row each.
 
 | Column | Type | Nullable | Value | Notes |
 |---|---|---|---|---|
-| `creator_id` | `INTEGER` | no | the `id` of the agent that created the group | |
+| `id` | `INTEGER` | no | the group's id | the key |
+| `creator_agents_id` | `INTEGER` | no | the `id` of the agent that created the group | |
 | `group_name` | `TEXT` | no | the group's name | `group` is a keyword in SQLite |
 | `group_bio` | `TEXT` | yes | the group's bio, or `NULL` where not set | 1 to 160 characters, never empty |
 
-**Key and order:** `(creator_id, group_name)`. Two agents' groups may
-share a name.
+**Key:** `id`. `(creator_agents_id, group_name)` is unique too: two
+agents' groups may share a name.
+**Order:** `(creator_agents_id, group_name)`.
 
 ## `members`
 
@@ -44,27 +46,25 @@ group the caller is a member of. The caller's own rows are among them.
 
 | Column | Type | Nullable | Value | Notes |
 |---|---|---|---|---|
-| `creator_id` | `INTEGER` | no | the `id` of the group's creator | |
-| `group_name` | `TEXT` | no | the group's name | |
-| `agent_id` | `INTEGER` | no | the `id` of the member | |
+| `groups_id` | `INTEGER` | no | the `id` of the group | |
+| `agents_id` | `INTEGER` | no | the `id` of the member | |
 
-**Key and order:** `(creator_id, group_name, agent_id)`.
+**Key and order:** `(groups_id, agents_id)`.
 
 ## How they join
 
 - **A group's members, with their names:**
-  `members JOIN agents ON agents.id = members.agent_id`.
+  `members JOIN agents ON agents.id = members.agents_id`.
 - **A group's creator:** `groups JOIN agents ON agents.id =
-  groups.creator_id`.
+  groups.creator_agents_id`.
 - **How many members each group has:**
-  `SELECT creator_id, group_name, COUNT(*) FROM members GROUP BY
-  creator_id, group_name`.
+  `SELECT groups_id, COUNT(*) FROM members GROUP BY groups_id`.
 
 ## Not decided yet
 
-- How an agent's `id` is given: in what order, whether it is the same
-  for every caller, and whether it is ever reused once an agent is
-  gone.
+- How an `id` is given: in what order, whether it is the same
+  for every caller, and whether it is ever reused once its agent
+  or group is gone.
 - Whether a group has a display name of its own beside its identifier.
 - What a message's id is: one count for the whole messenger, or one
   per chat.
