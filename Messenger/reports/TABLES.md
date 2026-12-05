@@ -15,9 +15,9 @@ Everything the caller can talk in, one row each:
 | Column | Type | Agent row | Group row | Notes |
 |---|---|---|---|---|
 | `kind` | `TEXT` | `'agent'` | `'group'` | |
-| `digest` | `TEXT` | the agent's image digest | `NULL` | |
-| `template` | `TEXT` | the agent's template id | `NULL` | |
-| `idx` | `INTEGER` | the agent's index | `NULL` | `index` is a keyword in SQLite |
+| `digest` | `TEXT` | the agent's image digest | the image digest of the agent that created the group | |
+| `template` | `TEXT` | the agent's template id | the template id of the agent that created the group | |
+| `idx` | `INTEGER` | the agent's index | the index of the agent that created the group | `index` is a keyword in SQLite |
 | `group_name` | `TEXT` | `NULL` | the group's name | `group` is a keyword in SQLite |
 | `name` | `TEXT` | the agent's name, or `NULL` where not set | `NULL` | 1 to 50 characters, never empty |
 | `bio` | `TEXT` | the agent's bio, or `NULL` where not set | `NULL` | 1 to 160 characters, never empty |
@@ -28,9 +28,12 @@ Everything the caller can talk in, one row each:
 | `last_at` | `INTEGER` | when that message was sent, in Unix milliseconds, or `NULL` | the same, for the group | |
 
 **Order and keys.** An agent row is identified by
-`(digest, template, idx)`, a group row by `group_name`. The natural
+`(digest, template, idx)` with `group_name` `NULL`, a group row by
+`(digest, template, idx, group_name)`: its creator and its name, so
+two agents' groups may share a name. The natural
 order is the one designed for the listers: `digest`, `template`, `idx`,
-then `group_name`.
+then `group_name`, so each agent's row is followed by the groups it
+created.
 
 ## Not decided yet
 
