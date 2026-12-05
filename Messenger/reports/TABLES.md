@@ -41,9 +41,11 @@ agents' groups may share a name.
 
 ## `agents_groups`
 
-Which agent is a member of which group, named as Rails names a table
-that links two others: both tables' names, in alphabetical order: one row for each member of each
+Which agent is a member of which group: one row for each member of each
 group the caller is a member of. The caller's own rows are among them.
+
+It is named as Rails names a table that links two others: both
+tables' names, in alphabetical order.
 
 | Column | Type | Nullable | Value | Notes |
 |---|---|---|---|---|
