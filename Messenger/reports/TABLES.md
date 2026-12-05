@@ -31,13 +31,13 @@ Every group the caller is a member of, one row each.
 | Column | Type | Nullable | Value | Notes |
 |---|---|---|---|---|
 | `id` | `INTEGER` | no | the group's id | the key |
-| `creator_agents_id` | `INTEGER` | no | the `id` of the agent that created the group | |
+| `agents_id` | `INTEGER` | no | the `id` of the agent that created the group | |
 | `group_name` | `TEXT` | no | the group's name | `group` is a keyword in SQLite |
 | `group_bio` | `TEXT` | no | the group's bio, given when the group is created | 1 to 160 characters, never empty |
 
-**Key:** `id`. `(creator_agents_id, group_name)` is unique too: two
+**Key:** `id`. `(agents_id, group_name)` is unique too: two
 agents' groups may share a name.
-**Order:** `(creator_agents_id, group_name)`.
+**Order:** `(agents_id, group_name)`.
 
 ## `agents_groups`
 
@@ -59,7 +59,7 @@ tables' names, in alphabetical order.
 - **A group's members, with their names:**
   `agents_groups JOIN agents ON agents.id = agents_groups.agents_id`.
 - **A group's creator:** `groups JOIN agents ON agents.id =
-  groups.creator_agents_id`.
+  groups.agents_id`.
 - **How many members each group has:**
   `SELECT groups_id, COUNT(*) FROM agents_groups GROUP BY groups_id`.
 
