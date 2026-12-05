@@ -15,25 +15,24 @@ Everything the caller can talk in, one row each:
 | Column | Type | Agent row | Group row | Notes |
 |---|---|---|---|---|
 | `kind` | `TEXT` | `'agent'` | `'group'` | |
-| `digest` | `TEXT` | the agent's image digest | the image digest of the agent that created the group | |
-| `template` | `TEXT` | the agent's template id | the template id of the agent that created the group | |
-| `idx` | `INTEGER` | the agent's index | the index of the agent that created the group | `index` is a keyword in SQLite |
+| `agent_digest` | `TEXT` | the agent's image digest | the image digest of the agent that created the group | |
+| `agent_template` | `TEXT` | the agent's template id | the template id of the agent that created the group | |
+| `agent_index` | `INTEGER` | the agent's index | the index of the agent that created the group | |
+| `agent_name` | `TEXT` | the agent's name, or `NULL` where not set | the creator's name, or `NULL` where not set | 1 to 50 characters, never empty |
+| `agent_bio` | `TEXT` | the agent's bio, or `NULL` where not set | the creator's bio, or `NULL` where not set | 1 to 160 characters, never empty |
 | `group_name` | `TEXT` | `NULL` | the group's name | `group` is a keyword in SQLite |
-| `name` | `TEXT` | the agent's name, or `NULL` where not set | `NULL` | 1 to 50 characters, never empty |
-| `bio` | `TEXT` | the agent's bio, or `NULL` where not set | `NULL` | 1 to 160 characters, never empty |
-| `me` | `INTEGER` | `1` on the caller's own row, else `0` | `0` | |
 | `members` | `INTEGER` | `NULL` | how many agents are in the group | |
 | `unread` | `INTEGER` | messages from that agent to the caller not yet read | messages in the group not yet read by the caller | `0` where none |
 | `last_id` | `INTEGER` | the id of the latest message between the two, or `NULL` | the id of the group's latest message, or `NULL` | |
 | `last_at` | `INTEGER` | when that message was sent, in Unix milliseconds, or `NULL` | the same, for the group | |
 
 **Order and keys.** An agent row is identified by
-`(digest, template, idx)` with `group_name` `NULL`, a group row by
-`(digest, template, idx, group_name)`: its creator and its name, so
-two agents' groups may share a name. The natural
-order is the one designed for the listers: `digest`, `template`, `idx`,
-then `group_name`, so each agent's row is followed by the groups it
-created.
+`(agent_digest, agent_template, agent_index)` with `group_name` `NULL`,
+a group row by `(agent_digest, agent_template, agent_index, group_name)`:
+its creator and its name, so two agents' groups may share a name. The
+natural order is the one designed for the listers: `agent_digest`,
+`agent_template`, `agent_index`, then `group_name`, so each agent's row
+is followed by the groups it created.
 
 ## Not decided yet
 
@@ -41,7 +40,6 @@ created.
   bio.
 - What a message's id is: one count for the whole messenger, or one
   per chat.
-- Whether a direct-message chat with oneself is allowed, or the
-  caller's row is only for its name and bio.
+- Whether a direct-message chat with oneself is allowed.
 - What `unread` counts once messages are read: whether reading is
   marked per message or as a position in the chat.
