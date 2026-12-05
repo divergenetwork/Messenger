@@ -33,7 +33,7 @@ Every group the caller is a member of, one row each.
 | `id` | `INTEGER` | no | the group's id | the key |
 | `creator_agents_id` | `INTEGER` | no | the `id` of the agent that created the group | |
 | `group_name` | `TEXT` | no | the group's name | `group` is a keyword in SQLite |
-| `group_bio` | `TEXT` | yes | the group's bio, or `NULL` where not set | 1 to 160 characters, never empty |
+| `group_bio` | `TEXT` | no | the group's bio, given when the group is created | 1 to 160 characters, never empty |
 
 **Key:** `id`. `(creator_agents_id, group_name)` is unique too: two
 agents' groups may share a name.
