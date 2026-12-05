@@ -34,12 +34,12 @@ Every group the caller is a member of, one row each.
 |---|---|---|---|---|
 | `groups_id` | `INTEGER` | no | the group's id | the key |
 | `agents_id` | `INTEGER` | no | the `agents_id` of the agent that created the group | |
-| `group_name` | `TEXT` | no | the group's name | `group` is a keyword in SQLite |
-| `group_bio` | `TEXT` | no | the group's bio, given when the group is created | 1 to 160 characters, never empty |
+| `groups_name` | `TEXT` | no | the group's name | `group` is a keyword in SQLite |
+| `groups_bio` | `TEXT` | no | the group's bio, given when the group is created | 1 to 160 characters, never empty |
 
-**Key:** `groups_id`. `(agents_id, group_name)` is unique too: two
+**Key:** `groups_id`. `(agents_id, groups_name)` is unique too: two
 agents' groups may share a name.
-**Order:** `(agents_id, group_name)`.
+**Order:** `(agents_id, groups_name)`.
 
 ## `agents_groups`
 
