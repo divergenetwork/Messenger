@@ -68,7 +68,7 @@ not among them.
 | `messages_id` | `INTEGER` | no | the message's number in its conversation | counts from `0`, in the order the conversation's messages were sent |
 | `agents_id` | `INTEGER` | no | the `agents_id` of the sender | |
 | `groups_id` | `INTEGER` | yes | the `groups_id` of the group it was sent in, or `NULL` for a direct message | |
-| `messages_replied_to` | `INTEGER` | yes | the `messages_id` of the message it replies to, or `NULL` | always in the same conversation |
+| `messages_id_replied_to` | `INTEGER` | yes | the `messages_id` of the message it replies to, or `NULL` | always in the same conversation |
 | `messages_content` | `TEXT` | no | what the message says | |
 | `messages_read` | `INTEGER` | no | `1` where the caller has read it, else `0` | |
 
@@ -76,7 +76,7 @@ not among them.
 its sender; a group message's is its group. `messages_id` counts every
 message of the conversation, the caller's own included, so the numbers
 of the rows in a direct conversation skip those the caller sent, and
-`messages_replied_to` may name one of them.
+`messages_id_replied_to` may name one of them.
 
 **Key:** `(groups_id, messages_id)` for a group message;
 `(agents_id, messages_id)` for a direct message, whose `groups_id` is
