@@ -98,9 +98,10 @@ then the group messages, by `(groups_id, messages_id)`.
 - **One group's messages, with their senders' names:**
   `SELECT * FROM messages JOIN agents USING (agents_id) WHERE groups_id
   = ? ORDER BY messages_id`.
-- **Unread per conversation:** `SELECT groups_id, agents_id, COUNT(*)
-  FROM messages WHERE NOT messages_read GROUP BY groups_id, CASE WHEN
-  groups_id IS NULL THEN agents_id END`.
+- **Unread per conversation:** `SELECT groups_id, CASE WHEN groups_id
+  IS NULL THEN agents_id END AS sender, COUNT(*) FROM messages WHERE
+  NOT messages_read GROUP BY 1, 2`. A group's row has `sender` `NULL`;
+  a direct conversation's has `groups_id` `NULL`.
 
 ## Not decided yet
 
