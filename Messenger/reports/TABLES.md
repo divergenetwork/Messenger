@@ -49,8 +49,8 @@ tables' names, in alphabetical order.
 
 | Column | Type | Nullable | Value | Notes |
 |---|---|---|---|---|
-| `groups_id` | `INTEGER` | no | the `id` of the group | |
 | `agents_id` | `INTEGER` | no | the `id` of the member | |
+| `groups_id` | `INTEGER` | no | the `id` of the group | |
 
 **Key and order:** `(groups_id, agents_id)`.
 
