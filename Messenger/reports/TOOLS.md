@@ -53,7 +53,7 @@ caller may see, under the tables' names, and nothing else.
 | `add_group_members` | argument | `agents_ids` | number[] | yes | the agents added; an error if empty or if any entry is invalid |
 | `remove_group_members` | argument | `groups_id` | number | yes | a group the caller owns |
 | `remove_group_members` | argument | `agents_ids` | number[] | yes | the agents removed; an error if empty or if any entry is invalid |
-| `leave_group` | argument | `groups_id` | number | yes | |
+| `leave_group` | argument | `groups_id` | number | yes | a group the caller is a member of and does not own |
 | `mark_read` | argument | `agents_id` | number | no | the agent of a direct conversation; exactly one of `agents_id` and `groups_id` |
 | `mark_read` | argument | `groups_id` | number | no | a group's conversation |
 | `mark_read` | argument | `messages_id` | number | yes | every message of the conversation up to and including it is marked read |
@@ -64,10 +64,14 @@ members. The owner is the agent that created it: the group's
 `remove_group`, `add_group_members` and `remove_group_members` are an
 error.
 
+**The owner never leaves its own group.** `leave_group` is an error to
+it, and it is no valid entry of `remove_group_members`. A group ends
+only by `remove_group`, so it always has at least its owner.
+
 **An invalid entry** of `agents_ids` is one that is no agent's
 `agents_id`, one that appears twice, and, to `add_group_members`, an
 agent already a member, or, to `remove_group_members`, an agent that is
-not one. One invalid entry fails the whole call: no member is added or
+not one, or the owner itself. One invalid entry fails the whole call: no member is added or
 removed, and the error names every invalid entry.
 
 **`me`** is how the caller knows which `agents` row is its own.
@@ -83,8 +87,5 @@ does not mark it read.
 - `set_name` and `set_bio`: whether a name or bio can be cleared back
   to `NULL`.
 - `groups_name`: its limits.
-- Whether the owner may remove itself, and what becomes of a group its
-  owner leaves.
-- `leave_group`: what becomes of a group its last member leaves.
 - How the views are made per caller: a schema of four views per role,
   or one set of views that filter by `current_user`.
