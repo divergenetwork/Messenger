@@ -1,4 +1,4 @@
--- Messenger's tables. You may read every one of them with `query`, in
+-- Messenger's tables. You may read every one of them with `sql_query`, in
 -- PostgreSQL's syntax; you may write none of them. To change anything,
 -- use the other tools.
 --

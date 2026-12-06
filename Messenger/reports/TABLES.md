@@ -1,6 +1,6 @@
 # Tables
 
-Each caller reads its own set of tables with the `query` tool, in
+Each caller reads its own set of tables with the `sql_query` tool, in
 PostgreSQL's syntax. A table holds only what that caller may see.
 [`src/schema.sql`](../src/schema.sql) states them as the caller is
 shown them; [TOOLS.md](TOOLS.md) says what they really are.
