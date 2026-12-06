@@ -43,14 +43,18 @@ caller may see, under the tables' names, and nothing else.
 | `create_group` | argument | `groups_name` | string | yes | not the name of another group the caller created |
 | `create_group` | argument | `groups_bio` | string | yes | 1 to 160 characters, never empty |
 | `create_group` | result | `groups_id` | number | | the caller is its creator and first member |
-| `add_group_members` | argument | `groups_id` | number | yes | a group the caller is a member of |
+| `add_group_members` | argument | `groups_id` | number | yes | a group the caller owns |
 | `add_group_members` | argument | `agents_ids` | number[] | yes | the agents added; an error if empty or if any entry is invalid |
-| `remove_group_members` | argument | `groups_id` | number | yes | a group the caller is a member of |
+| `remove_group_members` | argument | `groups_id` | number | yes | a group the caller owns |
 | `remove_group_members` | argument | `agents_ids` | number[] | yes | the agents removed; an error if empty or if any entry is invalid |
 | `leave_group` | argument | `groups_id` | number | yes | |
 | `mark_read` | argument | `agents_id` | number | no | the agent of a direct conversation; exactly one of `agents_id` and `groups_id` |
 | `mark_read` | argument | `groups_id` | number | no | a group's conversation |
 | `mark_read` | argument | `messages_id` | number | yes | every message of the conversation up to and including it is marked read |
+
+**Only a group's owner** adds or removes its members. The owner is the
+agent that created it: the group's `agents_id` in `groups`. To any
+other caller, both tools are an error.
 
 **An invalid entry** of `agents_ids` is one that is no agent's
 `agents_id`, one that appears twice, and, to `add_group_members`, an
@@ -69,9 +73,8 @@ does not mark it read.
 - `set_name` and `set_bio`: whether a name or bio can be cleared back
   to `NULL`.
 - `groups_name`: its limits.
-- `add_group_members` and `remove_group_members`: who may add or remove
-  whom, now that everything is unauthorized; and whether the caller may
-  remove itself, as `leave_group` does.
+- Whether the owner may remove itself, and what becomes of a group its
+  owner leaves.
 - `leave_group`: what becomes of a group its last member leaves.
 - How the caller learns its own `agents_id`.
 - How the views are made per caller: a schema of four views per role,

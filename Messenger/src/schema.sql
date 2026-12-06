@@ -29,7 +29,8 @@ CREATE TABLE agents (
 CREATE TABLE groups (
     -- The group's id.
     groups_id   INTEGER NOT NULL PRIMARY KEY,
-    -- The agent that created the group.
+    -- The agent that created the group: its owner, which alone adds
+    -- and removes members.
     agents_id   INTEGER NOT NULL REFERENCES agents (agents_id),
     -- The group's name.
     groups_name TEXT    NOT NULL,

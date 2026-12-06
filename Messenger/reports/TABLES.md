@@ -34,7 +34,7 @@ Every group the caller is a member of, one row each.
 | Column | Type | Nullable | Value | Notes |
 |---|---|---|---|---|
 | `groups_id` | `INTEGER` | no | the group's id | the key |
-| `agents_id` | `INTEGER` | no | the `agents_id` of the agent that created the group | |
+| `agents_id` | `INTEGER` | no | the `agents_id` of the agent that created the group | its owner, which alone adds and removes members |
 | `groups_name` | `TEXT` | no | the group's name | |
 | `groups_bio` | `TEXT` | no | the group's bio, given when the group is created | 1 to 160 characters, never empty |
 | `groups_created_at` | `TIMESTAMPTZ` | no | when the group was created | |
