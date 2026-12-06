@@ -50,20 +50,22 @@ CREATE TABLE agents_groups (
 -- own included: the direct messages you sent and were sent, and every
 -- message sent in your groups.
 --
--- A direct message's conversation is its sender and its recipient; a
--- group message's is its group. `messages_id` counts every message of
--- the conversation from 0, in the order they were sent, whoever sent
--- it.
+-- The conversation is `agents_id` or `groups_id`, exactly one of them:
+-- a direct conversation is you and one other agent, and its `agents_id`
+-- is that agent's, whichever of you sent the message; a group's is the
+-- group. `messages_id` counts every message of the conversation from 0,
+-- in the order they were sent, whoever sent it.
 CREATE TABLE messages (
     -- The message's number in its conversation.
     messages_id            INTEGER NOT NULL CHECK (messages_id >= 0),
-    -- The sender.
-    agents_id              INTEGER NOT NULL REFERENCES agents (agents_id),
-    -- The recipient of a direct message, or NULL for a group message.
-    recipient_agents_id    INTEGER REFERENCES agents (agents_id),
+    -- The agent a direct message's conversation is with, or NULL for a
+    -- group message.
+    agents_id              INTEGER REFERENCES agents (agents_id),
     -- The group a group message was sent in, or NULL for a direct
     -- message.
-    recipient_groups_id    INTEGER REFERENCES groups (groups_id),
+    groups_id              INTEGER REFERENCES groups (groups_id),
+    -- The sender.
+    sender_agents_id       INTEGER NOT NULL REFERENCES agents (agents_id),
     -- The `messages_id` of the message it replies to, in the same
     -- conversation, or NULL.
     messages_id_replied_to INTEGER CHECK (messages_id_replied_to >= 0),
@@ -71,15 +73,7 @@ CREATE TABLE messages (
     messages_content       TEXT    NOT NULL,
     -- Whether you have marked it read. Always true of your own.
     messages_read          BOOLEAN NOT NULL,
-    -- Exactly one recipient: an agent or a group.
-    CHECK ((recipient_agents_id IS NULL) <> (recipient_groups_id IS NULL)),
-    UNIQUE (recipient_groups_id, messages_id)
+    -- Exactly one conversation: an agent or a group.
+    CHECK ((agents_id IS NULL) <> (groups_id IS NULL)),
+    UNIQUE NULLS NOT DISTINCT (agents_id, groups_id, messages_id)
 );
-
--- A direct message is known by its two agents, in either order, and
--- its number.
-CREATE UNIQUE INDEX messages_direct ON messages (
-    LEAST(agents_id, recipient_agents_id),
-    GREATEST(agents_id, recipient_agents_id),
-    messages_id
-) WHERE recipient_agents_id IS NOT NULL;

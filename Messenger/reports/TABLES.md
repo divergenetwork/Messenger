@@ -65,29 +65,27 @@ and every message sent in its groups.
 | Column | Type | Nullable | Value | Notes |
 |---|---|---|---|---|
 | `messages_id` | `INTEGER` | no | the message's number in its conversation | counts from `0`, in the order the conversation's messages were sent |
-| `agents_id` | `INTEGER` | no | the `agents_id` of the sender | |
-| `recipient_agents_id` | `INTEGER` | yes | the `agents_id` of the recipient of a direct message, or `NULL` for a group message | |
-| `recipient_groups_id` | `INTEGER` | yes | the `groups_id` of the group a group message was sent in, or `NULL` for a direct message | |
+| `agents_id` | `INTEGER` | yes | the `agents_id` of the agent a direct message's conversation is with, or `NULL` for a group message | |
+| `groups_id` | `INTEGER` | yes | the `groups_id` of the group a group message was sent in, or `NULL` for a direct message | |
+| `sender_agents_id` | `INTEGER` | no | the `agents_id` of the sender | the caller's own, or the conversation's other agent's, or any member's |
 | `messages_id_replied_to` | `INTEGER` | yes | the `messages_id` of the message it replies to, or `NULL` | always in the same conversation |
 | `messages_content` | `TEXT` | no | what the message says | |
 | `messages_read` | `BOOLEAN` | no | whether the caller has marked it read | always true of the caller's own |
 
-**One recipient.** Of `recipient_agents_id` and `recipient_groups_id`,
-exactly one is `NULL` and the other is not, in every row.
+**The conversation.** `agents_id` or `groups_id` is the conversation:
+of the two, exactly one is `NULL` and the other is not, in every row. A
+direct conversation is the caller and one other agent, and its
+`agents_id` is that agent's, whichever of the two sent the message.
+`messages_id` counts every message of the conversation, whoever sent
+it. The sender is no part of the conversation's identity.
 
-**Conversations.** A direct message's conversation is its sender and
-its recipient; a group message's is its group. `messages_id` counts
-every message of the conversation, whoever sent it.
+**Key:** `(agents_id, groups_id, messages_id)`, with `NULL` equal to
+`NULL`.
+**Order:** the direct messages first, by `(agents_id, messages_id)`;
+then the group messages, by `(groups_id, messages_id)`.
 
-**Key:** `(recipient_groups_id, messages_id)` for a group message. For
-a direct message, `messages_id` together with the pair of
-`agents_id` and `recipient_agents_id`, in either order.
-**Order:** the direct messages first, by the other agent's `agents_id`,
-then `messages_id`; then the group messages, by
-`(recipient_groups_id, messages_id)`.
-
-The recipient columns are named for what they hold, not for the column
-they point to, so they join with `ON`, not `USING`.
+`sender_agents_id` is named for what it holds, not for the column it
+points to, so it joins `agents` with `ON`, not `USING`.
 
 ## How they join
 
@@ -98,18 +96,16 @@ they point to, so they join with `ON`, not `USING`.
   `SELECT groups_id, COUNT(*) FROM agents_groups GROUP BY groups_id`.
 - **Everything unread:** `SELECT * FROM messages WHERE NOT
   messages_read`.
-- **One direct conversation, with another agent:** `SELECT * FROM
-  messages WHERE recipient_agents_id IS NOT NULL AND ? IN (agents_id,
-  recipient_agents_id) ORDER BY messages_id`.
-- **One group's messages, with their senders' names:**
-  `SELECT * FROM messages JOIN agents USING (agents_id) WHERE
-  recipient_groups_id = ? ORDER BY messages_id`.
-- **Unread per conversation:** `SELECT recipient_groups_id, CASE WHEN
-  recipient_groups_id IS NULL THEN agents_id END AS sender, COUNT(*)
-  FROM messages WHERE NOT messages_read GROUP BY 1, 2`. A group's row
-  has `sender` `NULL`; a direct conversation's has
-  `recipient_groups_id` `NULL`. The caller's own messages are never
-  unread, so every `sender` is the other agent.
+- **One direct conversation:** `SELECT * FROM messages WHERE agents_id
+  = ? ORDER BY messages_id`.
+- **Every direct conversation, with the other agent's name:**
+  `messages JOIN agents USING (agents_id)`.
+- **One group's messages, with their senders' names:** `SELECT m.*,
+  a.agents_name FROM messages m JOIN agents a ON a.agents_id =
+  m.sender_agents_id WHERE m.groups_id = ? ORDER BY m.messages_id`.
+- **Unread per conversation:** `SELECT agents_id, groups_id, COUNT(*)
+  FROM messages WHERE NOT messages_read GROUP BY agents_id,
+  groups_id`.
 
 ## Not decided yet
 
