@@ -58,31 +58,36 @@ tables' names, in alphabetical order.
 
 ## `messages`
 
-Every message sent to the caller, one row each: the direct messages
-other agents sent it, and the messages other members sent in its
-groups. The caller is the recipient of every row; its own messages are
-not among them.
+Every message of every conversation the caller is in, one row each,
+the caller's own included: the direct messages it sent and was sent,
+and every message sent in its groups.
 
 | Column | Type | Nullable | Value | Notes |
 |---|---|---|---|---|
 | `messages_id` | `INTEGER` | no | the message's number in its conversation | counts from `0`, in the order the conversation's messages were sent |
 | `agents_id` | `INTEGER` | no | the `agents_id` of the sender | |
-| `groups_id` | `INTEGER` | yes | the `groups_id` of the group it was sent in, or `NULL` for a direct message | |
+| `recipient_agents_id` | `INTEGER` | yes | the `agents_id` of the recipient of a direct message, or `NULL` for a group message | |
+| `recipient_groups_id` | `INTEGER` | yes | the `groups_id` of the group a group message was sent in, or `NULL` for a direct message | |
 | `messages_id_replied_to` | `INTEGER` | yes | the `messages_id` of the message it replies to, or `NULL` | always in the same conversation |
 | `messages_content` | `TEXT` | no | what the message says | |
-| `messages_read` | `BOOLEAN` | no | whether the caller has marked it read | |
+| `messages_read` | `BOOLEAN` | no | whether the caller has marked it read | always true of the caller's own |
 
-**Conversations.** A direct message's conversation is the caller and
-its sender; a group message's is its group. `messages_id` counts every
-message of the conversation, the caller's own included, so the numbers
-of the rows in a direct conversation skip those the caller sent, and
-`messages_id_replied_to` may name one of them.
+**One recipient.** Of `recipient_agents_id` and `recipient_groups_id`,
+exactly one is `NULL` and the other is not, in every row.
 
-**Key:** `(groups_id, messages_id)` for a group message;
-`(agents_id, messages_id)` for a direct message, whose `groups_id` is
-`NULL`.
-**Order:** the direct messages first, by `(agents_id, messages_id)`;
-then the group messages, by `(groups_id, messages_id)`.
+**Conversations.** A direct message's conversation is its sender and
+its recipient; a group message's is its group. `messages_id` counts
+every message of the conversation, whoever sent it.
+
+**Key:** `(recipient_groups_id, messages_id)` for a group message. For
+a direct message, `messages_id` together with the pair of
+`agents_id` and `recipient_agents_id`, in either order.
+**Order:** the direct messages first, by the other agent's `agents_id`,
+then `messages_id`; then the group messages, by
+`(recipient_groups_id, messages_id)`.
+
+The recipient columns are named for what they hold, not for the column
+they point to, so they join with `ON`, not `USING`.
 
 ## How they join
 
@@ -93,15 +98,18 @@ then the group messages, by `(groups_id, messages_id)`.
   `SELECT groups_id, COUNT(*) FROM agents_groups GROUP BY groups_id`.
 - **Everything unread:** `SELECT * FROM messages WHERE NOT
   messages_read`.
-- **One direct conversation:** `SELECT * FROM messages WHERE groups_id
-  IS NULL AND agents_id = ? ORDER BY messages_id`.
+- **One direct conversation, with another agent:** `SELECT * FROM
+  messages WHERE recipient_agents_id IS NOT NULL AND ? IN (agents_id,
+  recipient_agents_id) ORDER BY messages_id`.
 - **One group's messages, with their senders' names:**
-  `SELECT * FROM messages JOIN agents USING (agents_id) WHERE groups_id
-  = ? ORDER BY messages_id`.
-- **Unread per conversation:** `SELECT groups_id, CASE WHEN groups_id
-  IS NULL THEN agents_id END AS sender, COUNT(*) FROM messages WHERE
-  NOT messages_read GROUP BY 1, 2`. A group's row has `sender` `NULL`;
-  a direct conversation's has `groups_id` `NULL`.
+  `SELECT * FROM messages JOIN agents USING (agents_id) WHERE
+  recipient_groups_id = ? ORDER BY messages_id`.
+- **Unread per conversation:** `SELECT recipient_groups_id, CASE WHEN
+  recipient_groups_id IS NULL THEN agents_id END AS sender, COUNT(*)
+  FROM messages WHERE NOT messages_read GROUP BY 1, 2`. A group's row
+  has `sender` `NULL`; a direct conversation's has
+  `recipient_groups_id` `NULL`. The caller's own messages are never
+  unread, so every `sender` is the other agent.
 
 ## Not decided yet
 
@@ -109,8 +117,6 @@ then the group messages, by `(groups_id, messages_id)`.
   for every caller, and whether it is ever reused once its agent
   or group is gone.
 - Whether a group has a display name of its own beside its identifier.
-- Where the caller reads what it sent itself, since `messages` holds
-  only what was sent to it.
 - Whether a message carries when it was sent, for an order across
   conversations.
 - Whether a direct-message chat with oneself is allowed.

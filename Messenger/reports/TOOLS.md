@@ -35,8 +35,8 @@ caller may see, under the tables' names, and nothing else.
 | `schema` | result | | string | | the contents of `src/schema.sql` |
 | `set_name` | argument | `name` | string | yes | 1 to 50 characters, as X; never empty |
 | `set_bio` | argument | `bio` | string | yes | 1 to 160 characters, as X; spaces alone allowed; never empty |
-| `send_message` | argument | `agents_id` | number | no | the recipient of a direct message; exactly one of `agents_id` and `groups_id` |
-| `send_message` | argument | `groups_id` | number | no | the group it is sent in; the caller is a member of it |
+| `send_message` | argument | `recipient_agents_id` | number | no | the recipient of a direct message; exactly one of `recipient_agents_id` and `recipient_groups_id` |
+| `send_message` | argument | `recipient_groups_id` | number | no | the group it is sent in; the caller is a member of it |
 | `send_message` | argument | `messages_id_replied_to` | number | no | a message of the same conversation |
 | `send_message` | argument | `content` | string | yes | never empty |
 | `send_message` | result | `messages_id` | number | | the message's number in its conversation |
