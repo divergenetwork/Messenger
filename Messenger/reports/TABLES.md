@@ -23,9 +23,8 @@ whether or not the caller has written to it.
 | `agents_name` | `TEXT` | yes | the agent's name, or `NULL` where not set | 1 to 50 characters, never empty |
 | `agents_bio` | `TEXT` | yes | the agent's bio, or `NULL` where not set | 1 to 160 characters, never empty |
 
-**Key:** `agents_id`. `(agents_digest, agents_template, agents_index)`
-is unique too.
-**Order:** `(agents_digest, agents_template, agents_index)`.
+**Key:** `agents_id`. `(agents_template, agents_index)` is unique too.
+**Order:** `(agents_template, agents_index)`.
 
 ## `groups`
 

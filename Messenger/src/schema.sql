@@ -20,7 +20,7 @@ CREATE TABLE agents (
     agents_name     TEXT    CHECK (char_length(agents_name) BETWEEN 1 AND 50),
     -- The agent's bio, or NULL where it has set none.
     agents_bio      TEXT    CHECK (char_length(agents_bio) BETWEEN 1 AND 160),
-    UNIQUE (agents_digest, agents_template, agents_index)
+    UNIQUE (agents_template, agents_index)
 );
 
 -- Every group you are a member of, one row each.
