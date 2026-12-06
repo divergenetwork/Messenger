@@ -2,7 +2,8 @@
 //! their images' digests.
 //!
 //! Nothing is held open. Messenger's own record is read once; the
-//! templates' list is read to its `listed` and cancelled.
+//! templates' list is read to its `listed` and cancelled, and asked
+//! only for templates Messenger has no digest of yet.
 
 use std::collections::{BTreeSet, HashMap};
 
@@ -17,15 +18,6 @@ use tokio::sync::Mutex;
 use crate::caller::Agent;
 use crate::failure::Failure;
 use crate::register;
-
-/// An attached agent, with its image's digest.
-#[derive(Debug, Clone)]
-pub struct Attached {
-    /// The agent.
-    pub agent: Agent,
-    /// The digest of its template's image.
-    pub digest: String,
-}
 
 /// The connection to the daemon: dialled on first use, kept, and
 /// dialled again when an ask finds it gone.
@@ -52,26 +44,26 @@ impl Daemon {
     }
 
     /// Every agent attached to Messenger, with its digest. An agent
-    /// whose template the daemon does not show is left out.
-    pub async fn attached(&self, client: &Client, registered: &Request) -> Result<Vec<Attached>, Failure> {
+    /// Every agent attached to Messenger, from its own record: one
+    /// read.
+    pub async fn attached(&self, client: &Client, registered: &Request) -> Result<Vec<Agent>, Failure> {
         let handle = self.handle(client).await?;
-        let outcome = async {
-            let agents = agents(&handle, registered).await?;
-            let ids: BTreeSet<String> = agents.iter().map(|agent| agent.template.clone()).collect();
-            let digests = if ids.is_empty() { HashMap::new() } else { digests(&handle, ids.into_iter().collect()).await? };
-            Ok(agents
-                .into_iter()
-                .filter_map(|agent| {
-                    let digest = digests.get(&agent.template).cloned();
-                    if digest.is_none() {
-                        eprintln!("the agent template {} is not shown to Messenger: its agents are left out", agent.template);
-                    }
-                    Some(Attached { agent, digest: digest? })
-                })
-                .collect())
+        let outcome = agents(&handle, registered).await;
+        if outcome.is_err() {
+            self.forget().await;
         }
-        .await;
-        if matches!(outcome, Err(Failure::Daemon(_))) {
+        outcome
+    }
+
+    /// The image digest of each template named, by id: one list, read
+    /// to its end. A template the daemon does not show has none.
+    pub async fn digests(&self, client: &Client, ids: BTreeSet<String>) -> Result<HashMap<String, String>, Failure> {
+        if ids.is_empty() {
+            return Ok(HashMap::new());
+        }
+        let handle = self.handle(client).await?;
+        let outcome = digests(&handle, ids.into_iter().collect()).await;
+        if outcome.is_err() {
             self.forget().await;
         }
         outcome

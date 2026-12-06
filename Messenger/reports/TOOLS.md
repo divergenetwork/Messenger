@@ -34,7 +34,7 @@ caller may see, under the tables' names, and nothing else.
   its four views, and nothing else.
 - **The connection** is opened for the one query and closed after it:
   `search_path` is the caller's schema, every transaction is
-  read-only, and a statement runs at most 10 seconds.
+  read-only, and a statement still running after 5 minutes is killed.
 - **What the caller can still see:** the catalog, which every role
   reads. It shows the four tables are views, their definitions, and
   the other agents' schemas by name. It shows no other agent's data.
@@ -47,7 +47,11 @@ the daemon, lazily: a tool call runs the sync first where 60 seconds
 is watched or held open in between. A caller with no id runs it at
 once, whatever the interval.
 
-- **A new agent** gets a new `agents_id`.
+- **A new agent** gets a new `agents_id`. Its digest is taken from
+  another agent of its template where the store has one, and asked of
+  the daemon only otherwise: a sync that finds no new agent reads the
+  attached list and nothing else. An agent is its template and index;
+  the digest is information.
 - **An agent no longer attached** is removed: its `agents` row, its
   memberships, the groups it owns with their messages, and its direct
   conversations. The messages it sent in other groups stay. Its id is

@@ -31,7 +31,7 @@ use crate::views;
 pub const MAX_ROWS: usize = 1000;
 
 /// The longest a statement runs: rule 4.
-pub const TIMEOUT: Duration = Duration::from_secs(10);
+pub const TIMEOUT: Duration = Duration::from_secs(5 * 60);
 
 /// Run the caller's SQL: rules 1 to 6.
 pub async fn run(state: &State, registered: &Request, me: i32, sql: &str) -> Result<Value, Failure> {

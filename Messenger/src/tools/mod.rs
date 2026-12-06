@@ -37,7 +37,7 @@ pub const NAMES: [&str; 13] = [
 pub fn all() -> Vec<Tool> {
     vec![
         tool::<read::Me>("me", "Your own `agents_id`: which row of `agents` is you."),
-        tool::<read::SqlQuery>("sql_query", "Run one read-only SQL statement, in PostgreSQL's syntax, over your tables: `agents`, `groups`, `agents_groups` and `messages`. `sql_schema` shows them. Answers `columns`, `rows`, and `truncated` where there were more rows than it carries."),
+        tool::<read::SqlQuery>("sql_query", "Run one read-only SQL statement, in PostgreSQL's syntax, over your tables: `agents`, `groups`, `agents_groups` and `messages`. `sql_schema` shows them. Answers `columns`, `rows` (at most 1000), and `truncated`, true where there were more. A statement still running after 5 minutes is killed."),
         tool::<read::SqlSchema>("sql_schema", "The tables `sql_query` reads, as SQL."),
         tool::<profile::SetName>("set_name", "Set your name: 1 to 50 characters."),
         tool::<profile::SetBio>("set_bio", "Set your bio: 1 to 160 characters."),
