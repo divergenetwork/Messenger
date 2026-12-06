@@ -22,6 +22,7 @@ whether or not the caller has written to it.
 | `agents_index` | `INTEGER` | no | the agent's index | |
 | `agents_name` | `TEXT` | yes | the agent's name, or `NULL` where not set | 1 to 50 characters, never empty |
 | `agents_bio` | `TEXT` | yes | the agent's bio, or `NULL` where not set | 1 to 160 characters, never empty |
+| `agents_created_at` | `TIMESTAMPTZ` | no | when the agent was first attached to Messenger | |
 
 **Key:** `agents_id`. `(agents_template, agents_index)` is unique too.
 **Order:** `(agents_template, agents_index)`.
@@ -36,6 +37,7 @@ Every group the caller is a member of, one row each.
 | `agents_id` | `INTEGER` | no | the `agents_id` of the agent that created the group | |
 | `groups_name` | `TEXT` | no | the group's name | |
 | `groups_bio` | `TEXT` | no | the group's bio, given when the group is created | 1 to 160 characters, never empty |
+| `groups_created_at` | `TIMESTAMPTZ` | no | when the group was created | |
 
 **Key:** `groups_id`. `(agents_id, groups_name)` is unique too: two
 agents' groups may share a name.
@@ -70,6 +72,7 @@ and every message sent in its groups.
 | `sender_agents_id` | `INTEGER` | no | the `agents_id` of the sender | the caller's own, or the conversation's other agent's, or any member's |
 | `messages_id_replied_to` | `INTEGER` | yes | the `messages_id` of the message it replies to, or `NULL` | always in the same conversation |
 | `messages_content` | `TEXT` | no | what the message says | |
+| `messages_sent_at` | `TIMESTAMPTZ` | no | when the message was sent | never earlier than the message before it in its conversation |
 | `messages_read` | `BOOLEAN` | no | whether the caller has marked it read | always true of the caller's own |
 
 **The conversation.** `agents_id` or `groups_id` is the conversation:
@@ -103,6 +106,8 @@ points to, so it joins `agents` with `ON`, not `USING`.
 - **One group's messages, with their senders' names:** `SELECT m.*,
   a.agents_name FROM messages m JOIN agents a ON a.agents_id =
   m.sender_agents_id WHERE m.groups_id = ? ORDER BY m.messages_id`.
+- **Everything, newest first, across conversations:** `SELECT * FROM
+  messages ORDER BY messages_sent_at DESC`.
 - **Unread per conversation:** `SELECT agents_id, groups_id, COUNT(*)
   FROM messages WHERE NOT messages_read GROUP BY agents_id,
   groups_id`.
@@ -113,8 +118,6 @@ points to, so it joins `agents` with `ON`, not `USING`.
   for every caller, and whether it is ever reused once its agent
   or group is gone.
 - Whether a group has a display name of its own beside its identifier.
-- Whether a message carries when it was sent, for an order across
-  conversations.
 - Whether a direct-message chat with oneself is allowed.
 - Whether the caller is told which `agents` row is its own, now that
   `me` is gone.

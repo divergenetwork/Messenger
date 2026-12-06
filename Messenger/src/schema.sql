@@ -20,6 +20,8 @@ CREATE TABLE agents (
     agents_name     TEXT    CHECK (char_length(agents_name) BETWEEN 1 AND 50),
     -- The agent's bio, or NULL where it has set none.
     agents_bio      TEXT    CHECK (char_length(agents_bio) BETWEEN 1 AND 160),
+    -- When the agent was first attached to Messenger.
+    agents_created_at TIMESTAMPTZ NOT NULL,
     UNIQUE (agents_template, agents_index)
 );
 
@@ -33,6 +35,8 @@ CREATE TABLE groups (
     groups_name TEXT    NOT NULL,
     -- The group's bio, given when the group was created.
     groups_bio  TEXT    NOT NULL CHECK (char_length(groups_bio) BETWEEN 1 AND 160),
+    -- When the group was created.
+    groups_created_at TIMESTAMPTZ NOT NULL,
     UNIQUE (agents_id, groups_name)
 );
 
@@ -71,6 +75,8 @@ CREATE TABLE messages (
     messages_id_replied_to INTEGER CHECK (messages_id_replied_to >= 0),
     -- What the message says.
     messages_content       TEXT    NOT NULL,
+    -- When the message was sent.
+    messages_sent_at       TIMESTAMPTZ NOT NULL,
     -- Whether you have marked it read. Always true of your own.
     messages_read          BOOLEAN NOT NULL,
     -- Exactly one conversation: an agent or a group.
