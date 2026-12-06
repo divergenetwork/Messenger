@@ -119,5 +119,3 @@ points to, so it joins `agents` with `ON`, not `USING`.
   or group is gone.
 - Whether a group has a display name of its own beside its identifier.
 - Whether a direct-message chat with oneself is allowed.
-- Whether the caller is told which `agents` row is its own, now that
-  `me` is gone.

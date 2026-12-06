@@ -6,7 +6,8 @@
 -- that points to one has the same name, so tables join on it with
 -- `USING`.
 
--- Every agent attached to Messenger, you included, one row each.
+-- Every agent attached to Messenger, you included, one row each. `me`
+-- tells you your own `agents_id`.
 CREATE TABLE agents (
     -- The agent's id.
     agents_id       INTEGER NOT NULL PRIMARY KEY,
