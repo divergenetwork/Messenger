@@ -72,7 +72,7 @@ and every message sent in its groups.
 | `sender_agents_id` | `INTEGER` | no | the `agents_id` of the sender | the caller's own, or the conversation's other agent's, or any member's |
 | `messages_id_replied_to` | `INTEGER` | yes | the `messages_id` of the message it replies to, or `NULL` | always in the same conversation |
 | `messages_content` | `TEXT` | no | what the message says | |
-| `messages_sent_at` | `TIMESTAMPTZ` | no | when the message was sent | never earlier than the message before it in its conversation |
+| `messages_created_at` | `TIMESTAMPTZ` | no | when the message was sent | never earlier than the message before it in its conversation |
 | `messages_read` | `BOOLEAN` | no | whether the caller has marked it read | always true of the caller's own |
 
 **The conversation.** `agents_id` or `groups_id` is the conversation:
@@ -107,7 +107,7 @@ points to, so it joins `agents` with `ON`, not `USING`.
   a.agents_name FROM messages m JOIN agents a ON a.agents_id =
   m.sender_agents_id WHERE m.groups_id = ? ORDER BY m.messages_id`.
 - **Everything, newest first, across conversations:** `SELECT * FROM
-  messages ORDER BY messages_sent_at DESC`.
+  messages ORDER BY messages_created_at DESC`.
 - **Unread per conversation:** `SELECT agents_id, groups_id, COUNT(*)
   FROM messages WHERE NOT messages_read GROUP BY agents_id,
   groups_id`.

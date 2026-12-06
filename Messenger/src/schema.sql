@@ -76,7 +76,7 @@ CREATE TABLE messages (
     -- What the message says.
     messages_content       TEXT    NOT NULL,
     -- When the message was sent.
-    messages_sent_at       TIMESTAMPTZ NOT NULL,
+    messages_created_at       TIMESTAMPTZ NOT NULL,
     -- Whether you have marked it read. Always true of your own.
     messages_read          BOOLEAN NOT NULL,
     -- Exactly one conversation: an agent or a group.
