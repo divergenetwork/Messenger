@@ -61,6 +61,7 @@ JOIN messenger.members o ON o.group_id = m.group_id
 WHERE m.agent_id = {me};
 
 CREATE OR REPLACE VIEW {schema}.messages WITH (security_barrier) AS
+SELECT * FROM (
 SELECT x.number AS messages_id,
        CASE WHEN x.low = {me} THEN x.high ELSE x.low END AS agents_id,
        NULL::integer AS groups_id,
@@ -77,7 +78,8 @@ SELECT x.number, NULL::integer, x.group_id, x.sender, x.replied_to, x.content, x
        (x.sender = {me} OR x.number <= COALESCE(r.through, -1))
 FROM messenger.messages x
 JOIN messenger.members m ON m.group_id = x.group_id AND m.agent_id = {me}
-LEFT JOIN messenger.reads r ON r.reader = {me} AND r.agent_id IS NULL AND r.group_id = x.group_id;
+LEFT JOIN messenger.reads r ON r.reader = {me} AND r.agent_id IS NULL AND r.group_id = x.group_id
+) AS shown;
 "#
     );
     let mut transaction = pool.begin().await?;

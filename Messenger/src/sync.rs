@@ -77,11 +77,14 @@ async fn sync(state: &State, registered: &Request) -> Result<(), Failure> {
     let indices: Vec<i64> = attached.iter().map(|attached| attached.agent.index).collect();
     let digests: Vec<&str> = attached.iter().map(|attached| attached.digest.as_str()).collect();
     let mut transaction = pool.begin().await?;
-    // Rule 4.
+    // Rule 4. Only the new are inserted, so that no sync draws an id
+    // for an agent that has one: an id drawn is never given again. A
+    // template's digest never changes, since its id is its hash.
     sqlx::query(
         "INSERT INTO messenger.agents (template, agent_index, digest) \
-         SELECT * FROM UNNEST($1::text[], $2::bigint[], $3::text[]) \
-         ON CONFLICT (template, agent_index) DO UPDATE SET digest = EXCLUDED.digest WHERE agents.digest <> EXCLUDED.digest",
+         SELECT l.template, l.agent_index, l.digest FROM UNNEST($1::text[], $2::bigint[], $3::text[]) AS l (template, agent_index, digest) \
+         WHERE NOT EXISTS (SELECT 1 FROM messenger.agents a WHERE a.template = l.template AND a.agent_index = l.agent_index) \
+         ON CONFLICT (template, agent_index) DO NOTHING",
     )
     .bind(&templates)
     .bind(&indices)
