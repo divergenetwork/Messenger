@@ -1,8 +1,9 @@
 # Tables
 
-Each caller queries its own set of tables, in SQLite's syntax. A table
-holds only what that caller may see. How the tables are stored is not
-decided yet.
+Each caller reads its own set of tables with the `query` tool, in
+PostgreSQL's syntax. A table holds only what that caller may see.
+[`src/schema.sql`](../src/schema.sql) states them as the caller is
+shown them; [TOOLS.md](TOOLS.md) says what they really are.
 
 Each agent has an `agents_id`, and each group a `groups_id`. A column
 that points to one has the same name, so tables join on it with
@@ -70,7 +71,7 @@ not among them.
 | `groups_id` | `INTEGER` | yes | the `groups_id` of the group it was sent in, or `NULL` for a direct message | |
 | `messages_id_replied_to` | `INTEGER` | yes | the `messages_id` of the message it replies to, or `NULL` | always in the same conversation |
 | `messages_content` | `TEXT` | no | what the message says | |
-| `messages_read` | `INTEGER` | no | `1` where the caller has read it, else `0` | |
+| `messages_read` | `BOOLEAN` | no | whether the caller has marked it read | |
 
 **Conversations.** A direct message's conversation is the caller and
 its sender; a group message's is its group. `messages_id` counts every
@@ -111,7 +112,6 @@ then the group messages, by `(groups_id, messages_id)`.
 - Whether a group has a display name of its own beside its identifier.
 - Where the caller reads what it sent itself, since `messages` holds
   only what was sent to it.
-- How a message is marked read.
 - Whether a message carries when it was sent, for an order across
   conversations.
 - Whether a direct-message chat with oneself is allowed.

@@ -2,80 +2,68 @@
 
 Messenger is an MCP tool. The two timeouts are stripped out.
 
-**Shared shapes**, used in the table below:
+**Reads go through `query`; every write is a tool of its own.** `query`
+runs the caller's SQL, read-only, over four tables: `agents`, `groups`,
+`agents_groups` and `messages` (see [TABLES.md](TABLES.md)). `schema`
+tells the caller what those tables are. Every other tool changes
+something, and names agents and groups by the `agents_id` and
+`groups_id` that `query` returns.
 
-- **Agent item:** `digest` (the agent's image digest), `template` (its
-  template id), `index`, then `name` and `bio` where asked for.
-- **`name` and `bio` where asked for:** with `include_name` /
-  `include_bio` true, the member is always present, and is `null`
-  where it is not set. Never an empty string.
-- **Agent key:** `{ digest, template, index }`, all required.
-- **Agent ref:** the string `"me"`, or `{ template, index }`.
-- **Agent order:** `digest` alphabetically, then `template`
-  alphabetically, then `index`.
-- **Name:** X's display-name rules: 1 to 50 characters.
-- **Bio:** X's bio rules: 1 to 160 characters. Spaces alone are
-  allowed.
+## What the caller is told, and what is true
+
+The caller believes the four tables are real tables it may read and not
+write. `schema` answers with [`src/schema.sql`](../src/schema.sql),
+baked into Messenger when it is compiled: `CREATE TABLE` statements,
+with comments addressed to the caller.
+
+They are not tables. Under Diverge 1.0.3, Messenger's `template`
+compartment is a database of its own, `admin` is its owner, and any
+other user a connection names is a role of the compartment's own, made
+with nothing but the right to connect. Messenger keeps the real data as
+`admin`, and runs each caller's `query` on a connection as that
+caller's own role, which may read four views showing only what that
+caller may see, under the tables' names, and nothing else.
+
+## The tools
 
 | Tool | Part | Field | Type | Required | Notes |
 |---|---|---|---|---|---|
-| `list_agents` | argument | `max_count` | number | no | |
-| `list_agents` | argument | `before` | agent key | no | |
-| `list_agents` | argument | `after` | agent key | no | |
-| `list_agents` | argument | `include_name` | boolean | yes | |
-| `list_agents` | argument | `include_bio` | boolean | yes | |
-| `list_agents` | result | items | agent item[] | | every agent attached to the tool; agent order |
-| `get_agent` | argument | `template` | string | yes | |
-| `get_agent` | argument | `index` | number | yes | |
-| `get_agent` | argument | `include_name` | boolean | yes | |
-| `get_agent` | argument | `include_bio` | boolean | yes | |
-| `get_agent` | result | | agent item | | that agent |
-| `set_name` | argument | | | | not specified yet |
-| `set_name` | rule | name | string | | 1 to 50 characters, as X; not empty |
-| `set_bio` | argument | | | | not specified yet |
-| `set_bio` | rule | bio | string | | 1 to 160 characters, as X; spaces alone allowed; not empty |
-| `list_unread` | argument | `max_count` | number | no | |
-| `list_unread` | argument | `before` | `{ agent: agent key, group?: string }` | no | |
-| `list_unread` | argument | `after` | `{ agent: agent key, group?: string }` | no | |
-| `list_unread` | argument | `include_name` | boolean | yes | |
-| `list_unread` | argument | `include_bio` | boolean | yes | |
-| `list_unread` | result item | `agent` | agent item | yes | nested, unlike `list_agents` |
-| `list_unread` | result item | `group` | string | no | |
-| `list_unread` | result item | `unread` | number | yes | |
-| `list_unread` | result | order | | | agent order, then `group` alphabetically |
-| `list_groups` | argument | `max_count` | number | no | |
-| `list_groups` | argument | `before` | `{ agent: agent key, group: string }` | no | `group` required here |
-| `list_groups` | argument | `after` | `{ agent: agent key, group: string }` | no | `group` required here |
-| `list_groups` | result | items | | | only the groups the caller is a member of; item fields not specified yet |
-| `list_messages` | argument | `agent` | | yes | type not specified yet |
-| `list_messages` | argument | `group` | string | no | |
-| `list_messages` | argument | `before` | number | no | |
-| `list_messages` | argument | `after` | number | no | |
-| `list_messages` | argument | `unread_only` | boolean | | required or not, not specified yet |
-| `list_messages` | argument | `include_name` | boolean | yes | |
-| `list_messages` | argument | `include_bio` | boolean | yes | |
-| `list_messages` | result item | `agent` | | yes | the sender; type not specified yet |
-| `list_messages` | result item | `replied_to` | number | no | |
-| `list_messages` | result item | `content` | string | yes | |
+| `query` | argument | `sql` | string | yes | one statement, in PostgreSQL's syntax; read-only |
+| `query` | result | `columns` | string[] | | the names of the result's columns, in order |
+| `query` | result | `rows` | value[][] | | each row's values in the columns' order; `null` for `NULL` |
+| `schema` | argument | | | | none |
+| `schema` | result | | string | | the contents of `src/schema.sql` |
+| `set_name` | argument | `name` | string | yes | 1 to 50 characters, as X; never empty |
+| `set_bio` | argument | `bio` | string | yes | 1 to 160 characters, as X; spaces alone allowed; never empty |
+| `send_message` | argument | `agents_id` | number | no | the recipient of a direct message; exactly one of `agents_id` and `groups_id` |
+| `send_message` | argument | `groups_id` | number | no | the group it is sent in; the caller is a member of it |
+| `send_message` | argument | `messages_id_replied_to` | number | no | a message of the same conversation |
+| `send_message` | argument | `content` | string | yes | never empty |
+| `send_message` | result | `messages_id` | number | | the message's number in its conversation |
+| `create_group` | argument | `groups_name` | string | yes | not the name of another group the caller created |
+| `create_group` | argument | `groups_bio` | string | yes | 1 to 160 characters, never empty |
+| `create_group` | result | `groups_id` | number | | the caller is its creator and first member |
+| `add_member` | argument | `groups_id` | number | yes | a group the caller is a member of |
+| `add_member` | argument | `agents_id` | number | yes | the agent added |
+| `leave_group` | argument | `groups_id` | number | yes | |
+| `mark_read` | argument | `agents_id` | number | no | a direct conversation, by its sender; exactly one of `agents_id` and `groups_id` |
+| `mark_read` | argument | `groups_id` | number | no | a group's conversation |
+| `mark_read` | argument | `messages_id` | number | yes | every message of the conversation up to and including it is marked read |
+
+`mark_read` is a tool because `query` writes nothing: reading a message
+does not mark it read.
 
 ## Not decided yet
 
-- `set_name` and `set_bio`: their arguments, and whether a name or bio
-  can be cleared back to `null`.
-- `list_groups`: what each item holds, and whether it takes
-  `include_name` and `include_bio`.
-- `list_messages`:
-  - whether `agent` is an agent ref (`"me"` or `{ template, index }`) or
-    an agent key;
-  - what the message's `agent` member is (an agent item, a key or a
-    ref);
-  - the number that `before`, `after` and `replied_to` refer to, since
-    no message carries a number of its own yet;
-  - whether `unread_only` is required, and whether listing marks
-    messages read;
-  - the order of messages.
-- Every lister: the default and the largest `max_count`, and what
-  `before` and `after` together mean.
-- `get_agent` cannot take `"me"`, since it takes `template` and
-  `index` directly. Is that intended?
-- Sending a message, and creating or joining a group: no tool yet.
+- `query`: the most rows and bytes it answers, how long a statement may
+  run, and whether more than one statement is refused or only the first
+  run.
+- `set_name` and `set_bio`: whether a name or bio can be cleared back
+  to `NULL`.
+- `groups_name`: its limits.
+- `add_member`: who may add whom, now that everything is unauthorized;
+  and whether a group's creator may remove a member.
+- `leave_group`: what becomes of a group its last member leaves.
+- How the caller learns its own `agents_id`.
+- How the views are made per caller: a schema of four views per role,
+  or one set of views that filter by `current_user`.
