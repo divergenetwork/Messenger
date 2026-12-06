@@ -16,7 +16,7 @@ CREATE TABLE agents (
     -- The id of the template the agent was made from.
     agents_template TEXT    NOT NULL,
     -- The agent's index among its template's agents.
-    agents_index    INTEGER NOT NULL,
+    agents_index    BIGINT  NOT NULL,
     -- The agent's name, or NULL where it has set none.
     agents_name     TEXT    CHECK (char_length(agents_name) BETWEEN 1 AND 50),
     -- The agent's bio, or NULL where it has set none.
@@ -34,7 +34,7 @@ CREATE TABLE groups (
     -- and removes members.
     agents_id   INTEGER NOT NULL REFERENCES agents (agents_id),
     -- The group's name.
-    groups_name TEXT    NOT NULL,
+    groups_name TEXT    NOT NULL CHECK (char_length(groups_name) BETWEEN 1 AND 50),
     -- The group's bio, given when the group was created, and changed by
     -- `edit_group`.
     groups_bio  TEXT    NOT NULL CHECK (char_length(groups_bio) BETWEEN 1 AND 160),
@@ -71,15 +71,16 @@ CREATE TABLE messages (
     -- The group a group message was sent in, or NULL for a direct
     -- message.
     groups_id              INTEGER REFERENCES groups (groups_id),
-    -- The sender.
-    sender_agents_id       INTEGER NOT NULL REFERENCES agents (agents_id),
+    -- The sender: an agent that may since have left Messenger, and so be
+    -- in `agents` no more.
+    sender_agents_id       INTEGER NOT NULL,
     -- The `messages_id` of the message it replies to, in the same
     -- conversation, or NULL.
     messages_id_replied_to INTEGER CHECK (messages_id_replied_to >= 0),
     -- What the message says.
     messages_content       TEXT    NOT NULL,
     -- When the message was sent.
-    messages_created_at       TIMESTAMPTZ NOT NULL,
+    messages_created_at    TIMESTAMPTZ NOT NULL,
     -- Whether you have marked it read. Always true of your own.
     messages_read          BOOLEAN NOT NULL,
     -- Exactly one conversation: an agent or a group.
