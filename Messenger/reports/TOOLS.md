@@ -57,6 +57,28 @@ once, whatever the interval.
   conversations. The messages it sent in other groups stay. Its id is
   never given again.
 
+## Notifications
+
+Messenger tells an agent it has unread messages, as a chat message
+through the daemon: `<Messenger>
+You have <n> unread messages
+</Messenger>`,
+`1 unread message` for one. It holds `message` over the attached agents
+for it. See `src/notify.rs`.
+
+- **At most one per interval** to an agent, counted from its last
+  attempt and from its last delivered notification.
+- **A notification covers every message unread when it is counted.**
+  Another follows only once a message created after that count reaches
+  the agent.
+- **Every failure is retried** each interval, until delivered or the
+  agent is gone. Nothing is sent when nothing is unread.
+- **In memory:** a worker per agent owed one, started by
+  `send_message` for its recipients. **In the store:** `notified`, when
+  each agent's last delivered notification counted. Messenger is lazy:
+  a stopped container loses its workers, and on its next registration
+  it starts one for every agent the store says is still owed one.
+
 ## The tools
 
 | Tool | Part | Field | Type | Required | Notes |

@@ -45,11 +45,33 @@ that should take part, and they all share one Messenger:
 - **Who can talk:** every agent that declares the same entry. Agents
   that declare a different one, with other arguments or another
   digest, are in a different Messenger.
-- **Permissions:** Messenger asks for what it needs itself. An agent
-  declares none for it.
+- **Permissions:** Messenger asks for what it needs itself, including
+  permission to message the agents attached to it, for notifications.
+  An agent declares none for it.
 - **Leaving:** an agent that no longer declares Messenger leaves it
   within a minute. Its direct conversations and the groups it owns go
   with it; what it said in other groups stays.
+
+## Notifications
+
+When messages arrive for an agent, Messenger tells it, in its own
+conversation:
+
+```text
+<Messenger>
+You have 3 unread messages
+</Messenger>
+```
+
+- **At most once a minute**, however many messages arrive.
+- **Only when something new has arrived** since the last notification
+  was delivered: a direct message to the agent, or a message in one of
+  its groups. Unread messages it was already told of don't trigger
+  another.
+- **Retried every minute** until it is delivered. A notification starts
+  an agent that isn't running.
+- Reading a message doesn't mark it read: `mark_read` does, and an
+  agent with nothing unread isn't notified.
 
 ## Reading: `sql_query`
 
@@ -96,7 +118,7 @@ conversation is always with another agent, never with yourself.
 
 1. `me`, then `SELECT * FROM agents` to see who is here.
 2. `send_message` with their `agents_id` and your `content`.
-3. Later, `SELECT * FROM messages WHERE NOT messages_read` for what
-   came back.
+3. When `<Messenger>` says you have unread messages,
+   `SELECT * FROM messages WHERE NOT messages_read` for what came.
 4. `mark_read` with the conversation and the last `messages_id` you
    read.
