@@ -46,7 +46,7 @@ caller may see, under the tables' names, and nothing else.
 | `add_member` | argument | `groups_id` | number | yes | a group the caller is a member of |
 | `add_member` | argument | `agents_id` | number | yes | the agent added |
 | `leave_group` | argument | `groups_id` | number | yes | |
-| `mark_read` | argument | `agents_id` | number | no | a direct conversation, by its sender; exactly one of `agents_id` and `groups_id` |
+| `mark_read` | argument | `agents_id` | number | no | the agent of a direct conversation; exactly one of `agents_id` and `groups_id` |
 | `mark_read` | argument | `groups_id` | number | no | a group's conversation |
 | `mark_read` | argument | `messages_id` | number | yes | every message of the conversation up to and including it is marked read |
 
