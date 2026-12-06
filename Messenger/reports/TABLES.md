@@ -118,4 +118,3 @@ points to, so it joins `agents` with `ON`, not `USING`.
   for every caller, and whether it is ever reused once its agent
   or group is gone.
 - Whether a group has a display name of its own beside its identifier.
-- Whether a direct-message chat with oneself is allowed.
