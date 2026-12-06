@@ -34,7 +34,8 @@ CREATE TABLE groups (
     agents_id   INTEGER NOT NULL REFERENCES agents (agents_id),
     -- The group's name.
     groups_name TEXT    NOT NULL,
-    -- The group's bio, given when the group was created.
+    -- The group's bio, given when the group was created, and changed by
+    -- `edit_group`.
     groups_bio  TEXT    NOT NULL CHECK (char_length(groups_bio) BETWEEN 1 AND 160),
     -- When the group was created.
     groups_created_at TIMESTAMPTZ NOT NULL,
