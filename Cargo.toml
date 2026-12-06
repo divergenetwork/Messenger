@@ -9,3 +9,6 @@ edition = "2024"
 authors = ["Ronald Lewis Riggles III"]
 license = "MIT"
 repository = "https://github.com/divergenetwork/Messenger"
+
+[workspace.dependencies]
+diverge-sdk = { version = "1.0.3" }

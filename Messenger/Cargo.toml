@@ -12,3 +12,4 @@ name = "messenger"
 path = "src/main.rs"
 
 [dependencies]
+diverge-sdk = { workspace = true }
