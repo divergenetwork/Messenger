@@ -1,5 +1,5 @@
-//! The daemon, as Messenger reaches it: the agents attached to it, and
-//! their images' digests.
+//! The daemon, as Messenger reaches it: the agents attached to it,
+//! their images' digests, and the notifications it sends them.
 //!
 //! Nothing is held open. Messenger's own record is read once; the
 //! templates' list is read to its `listed` and cancelled, and asked
@@ -9,10 +9,12 @@ use std::collections::{BTreeSet, HashMap};
 
 use diverge_sdk::container_proxy::inside::Client;
 use diverge_sdk::container_proxy::inside::register::request::Request;
-use diverge_sdk::daemon::endpoints::agents::templates;
+use diverge_sdk::daemon::endpoints::agents::{message, templates};
+use diverge_sdk::daemon::reference;
 use diverge_sdk::daemon::endpoints::dependency_tools;
 use diverge_sdk::wire::client::handle::Handle;
 use futures_util::StreamExt as _;
+use rmcp::model::ContentBlock;
 use tokio::sync::Mutex;
 
 use crate::caller::Agent;
@@ -53,6 +55,25 @@ impl Daemon {
             self.forget().await;
         }
         outcome
+    }
+
+    /// Send the agent `text` as a chat message, unwatched: `Ok` once
+    /// the daemon says its program has it, which may be a whole start
+    /// away. Anything else is the failure, said.
+    pub async fn message(&self, client: &Client, agent: reference::Agent, text: &str) -> Result<(), Failure> {
+        let handle = self.handle(client).await?;
+        let request = message::client::request::Frame { agent, message: message::client::request::Message::Chat { content: vec![ContentBlock::text(text)] }, watch: None, relay: None };
+        match message::client::execute::execute(&handle, &request).await {
+            Ok(message::server::response::Frame::Delivered) => Ok(()),
+            Ok(message::server::response::Frame::Forbidden) => Err(Failure::Daemon("the daemon does not let Messenger message that agent".to_string())),
+            Ok(message::server::response::Frame::Error(error)) => Err(Failure::Daemon(error.0.to_string())),
+            Ok(message::server::response::Frame::NoChat) => Err(Failure::Daemon("the agent's image takes no chat message".to_string())),
+            Ok(other) => Err(Failure::Daemon(format!("the message was not delivered: {other:?}"))),
+            Err(error) => {
+                self.forget().await;
+                Err(Failure::Daemon(error.to_string()))
+            }
+        }
     }
 
     /// The image digest of each template named, by id: one list, read

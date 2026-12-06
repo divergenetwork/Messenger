@@ -6,14 +6,17 @@
 //! /register` once, and the MCP server at `/mcp`. `--schema`, its one
 //! argument, prints the JSON Schema of its arguments.
 //!
-//! Nothing of the proxy's is touched before a tool is called: the
-//! database and the daemon are reached on the first call, and kept.
+//! Nothing of the proxy's is touched before the registration: the
+//! database and the daemon are reached after it, to look for agents
+//! owed a notification (tried again each minute while the proxy is not
+//! up), or on the first tool call, and kept.
 
 mod arguments;
 mod caller;
 mod daemon;
 mod failure;
 mod messenger;
+mod notify;
 mod query;
 mod register;
 mod store;
@@ -28,7 +31,7 @@ use rmcp::transport::streamable_http_server::session::local::LocalSessionManager
 use rmcp::transport::{StreamableHttpServerConfig, StreamableHttpService};
 
 use crate::arguments::Arguments;
-use crate::messenger::Messenger;
+use crate::messenger::{Messenger, State};
 
 /// What the `sql_schema` tool answers: the tables `sql_query` reads,
 /// as SQL, baked in when Messenger is compiled.
@@ -66,9 +69,10 @@ fn schema() {
 /// The server, for the container's life. Every MCP session shares one
 /// [`Messenger`].
 async fn serve() {
-    let messenger = Messenger::default();
+    let state = Arc::new(State::default());
+    let messenger = Messenger::new(state.clone());
     let mcp = StreamableHttpService::new(move || Ok(messenger.clone()), Arc::new(LocalSessionManager::default()), StreamableHttpServerConfig::default());
-    let app = axum::Router::new().route("/register", axum::routing::post(register::register)).nest_service("/mcp", mcp);
+    let app = axum::Router::new().route("/register", axum::routing::post(register::register)).nest_service("/mcp", mcp).with_state(state);
     let listener = tokio::net::TcpListener::bind(("127.0.0.1", diverge_sdk::container_proxy::inside::port())).await.expect("the port could not be bound");
     axum::serve(listener, app).await.expect("the server stopped unexpectedly");
 }

@@ -10,6 +10,7 @@ use rmcp::{ErrorData, RoleServer, ServerHandler};
 use crate::caller::caller;
 use crate::daemon::Daemon;
 use crate::failure::Failure;
+use crate::notify::Notifier;
 use crate::register;
 use crate::store::Store;
 use crate::sync::Sync;
@@ -26,19 +27,28 @@ pub struct State {
     pub daemon: Daemon,
     /// When the agents were last synced.
     pub sync: Sync,
+    /// The agents being notified.
+    pub notify: Notifier,
 }
 
 /// The server one MCP session is served by: every session is a clone
 /// of one, so the state is the container's.
-#[derive(Clone, Default)]
+#[derive(Clone)]
 pub struct Messenger {
     state: Arc<State>,
+}
+
+impl Messenger {
+    /// The server, over the container's state.
+    pub fn new(state: Arc<State>) -> Messenger {
+        Messenger { state }
+    }
 }
 
 /// What a tool call has to work with.
 pub struct Call<'a> {
     /// The shared state.
-    pub state: &'a State,
+    pub state: &'a Arc<State>,
     /// The caller's `agents_id`.
     pub me: i32,
 }

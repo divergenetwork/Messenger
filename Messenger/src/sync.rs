@@ -40,18 +40,21 @@ pub struct Sync {
 }
 
 impl Sync {
+    /// The sync, where it is due: rules 1, 2 and 6.
+    pub async fn maybe(&self, state: &State, registered: &Request) {
+        let mut last = self.last.lock().await;
+        if last.is_none_or(|last| last.elapsed() >= INTERVAL) {
+            *last = Some(Instant::now());
+            if let Err(failure) = sync(state, registered).await {
+                eprintln!("the sync failed: {failure}");
+            }
+        }
+    }
+
     /// The caller's id, the sync run first where it is due: rules 1
     /// to 3, and 6.
     pub async fn me(&self, state: &State, registered: &Request, agent: &Agent) -> Result<i32, Failure> {
-        {
-            let mut last = self.last.lock().await;
-            if last.is_none_or(|last| last.elapsed() >= INTERVAL) {
-                *last = Some(Instant::now());
-                if let Err(failure) = sync(state, registered).await {
-                    eprintln!("the sync failed: {failure}");
-                }
-            }
-        }
+        self.maybe(state, registered).await;
         if let Some(me) = id(state, agent).await? {
             return Ok(me);
         }

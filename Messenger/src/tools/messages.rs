@@ -7,6 +7,7 @@ use sqlx::{PgConnection, PgPool};
 use super::{Conversation, conversation};
 use crate::failure::{Failure, refused};
 use crate::messenger::Call;
+use crate::notify;
 
 /// `send_message`'s parameters.
 #[derive(Debug, Deserialize, schemars::JsonSchema)]
@@ -119,7 +120,14 @@ pub async fn send_message(call: Call<'_>, parameters: SendMessage) -> Result<Val
         .bind(&parameters.content)
         .execute(&mut *transaction)
         .await?;
+    let recipients: Vec<i32> = match key {
+        Key::Direct { low, high } => vec![if low == call.me { high } else { low }],
+        Key::Group(group) => sqlx::query_scalar("SELECT agent_id FROM messenger.members WHERE group_id = $1 AND agent_id <> $2").bind(group).bind(call.me).fetch_all(&mut *transaction).await?,
+    };
     transaction.commit().await?;
+    for recipient in recipients {
+        notify::kick(call.state, recipient);
+    }
     Ok(json!({ "messages_id": number }))
 }
 
