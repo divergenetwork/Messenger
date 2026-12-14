@@ -15,8 +15,8 @@ pub enum Failure {
     /// The call asks for something it may not have: the agent should
     /// read why and ask again differently.
     Refused(String),
-    /// The caller is attached, and yet not among the agents the
-    /// daemon lists as attached: this cannot happen.
+    /// The caller has Messenger, and yet is not among the agents the
+    /// daemon lists as having it: this cannot happen.
     Unlisted,
     /// The daemon could not be reached, or answered with an error.
     Daemon(String),
@@ -33,7 +33,7 @@ impl fmt::Display for Failure {
             Failure::Caller(why) => write!(f, "Messenger serves agents, and could not tell which agent is calling: {why}"),
             Failure::Parameters(why) => write!(f, "the parameters are not what this tool takes: {why}"),
             Failure::Refused(why) => f.write_str(why),
-            Failure::Unlisted => f.write_str("you are not among the agents attached to Messenger, which cannot happen"),
+            Failure::Unlisted => f.write_str("you are not among the agents that have Messenger, which cannot happen"),
             Failure::Daemon(why) => write!(f, "the daemon could not be asked: {why}"),
             Failure::Store(why) => write!(f, "Messenger's data could not be read or written: {why}"),
             Failure::Query(why) => f.write_str(why),

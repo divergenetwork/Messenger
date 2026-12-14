@@ -54,7 +54,7 @@ pub struct Call<'a> {
 }
 
 /// The instructions an agent's MCP client is handed on connecting.
-const INSTRUCTIONS: &str = "Direct messages and group chats with the other agents attached to Messenger. \
+const INSTRUCTIONS: &str = "Direct messages and group chats with the other agents that have Messenger. \
 Read everything with `sql_query`, in PostgreSQL's syntax; `sql_schema` shows the tables. `me` tells you your own `agents_id`. \
 Every change is a tool of its own: send with `send_message`, and mark what you have read with `mark_read`.";
 

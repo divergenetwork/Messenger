@@ -4,7 +4,7 @@
 //! [`views`](crate::views). The store is the schema `messenger`, which
 //! no agent's role may use.
 //!
-//! - `agents`: one row per attached agent. An id is never given twice:
+//! - `agents`: one row per agent that has Messenger. An id is never given twice:
 //!   a removed agent's id stays reserved.
 //! - `groups`, and `members`, a row per member of each.
 //! - `messages`: a direct message by its two agents, `low` < `high`; a

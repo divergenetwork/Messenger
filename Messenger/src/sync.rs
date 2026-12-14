@@ -1,4 +1,4 @@
-//! The sync: the agents attached to Messenger, into the store.
+//! The sync: the agents that have Messenger, into the store.
 //!
 //! The rules:
 //!
@@ -9,7 +9,7 @@
 //! 3. **The one exception:** a caller with no id. The sync runs then,
 //!    whatever the interval; a caller still without an id after it is
 //!    [`Failure::Unlisted`], which cannot happen, since an agent that
-//!    calls is attached.
+//!    calls has it.
 //! 4. **Every agent listed is kept**, a new one given a new id. Its
 //!    template's digest is the store's where it holds an agent of the
 //!    same template; the daemon is asked only for the rest, so a sync

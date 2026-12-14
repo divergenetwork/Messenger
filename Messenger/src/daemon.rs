@@ -1,4 +1,4 @@
-//! The daemon, as Messenger reaches it: the agents attached to it,
+//! The daemon, as Messenger reaches it: the agents that have it,
 //! their images' digests, and the notifications it sends them.
 //!
 //! Nothing is held open. Messenger's own record is read once; the
@@ -11,7 +11,7 @@ use diverge_sdk::container_proxy::inside::Client;
 use diverge_sdk::container_proxy::inside::register::request::Request;
 use diverge_sdk::daemon::endpoints::agents::{message, templates};
 use diverge_sdk::daemon::reference;
-use diverge_sdk::daemon::endpoints::dependency_tools;
+use diverge_sdk::daemon::endpoints::tools;
 use diverge_sdk::wire::client::handle::Handle;
 use futures_util::StreamExt as _;
 use rmcp::model::ContentBlock;
@@ -45,9 +45,7 @@ impl Daemon {
         *self.handle.lock().await = None;
     }
 
-    /// Every agent attached to Messenger, with its digest. An agent
-    /// Every agent attached to Messenger, from its own record: one
-    /// read.
+    /// Every agent that has Messenger, from its own record: one read.
     pub async fn attached(&self, client: &Client, registered: &Request) -> Result<Vec<Agent>, Failure> {
         let handle = self.handle(client).await?;
         let outcome = agents(&handle, registered).await;
@@ -91,14 +89,14 @@ impl Daemon {
     }
 }
 
-/// The agents attached to Messenger, from its own record.
+/// The agents that have Messenger, from its own record.
 async fn agents(handle: &Handle, registered: &Request) -> Result<Vec<Agent>, Failure> {
-    let request = dependency_tools::get::client::request::Frame { dependency: register::own(registered), arguments: false, relay: None };
-    match dependency_tools::get::client::execute::execute(handle, &request).await {
-        Ok(dependency_tools::get::server::response::Frame::Found(found)) => Ok(found.agents.into_iter().map(|attached| Agent { template: attached.agent.template, index: attached.agent.index as i64 }).collect()),
-        Ok(dependency_tools::get::server::response::Frame::NotFound) => Err(Failure::Daemon("the daemon has no record of Messenger".to_string())),
-        Ok(dependency_tools::get::server::response::Frame::Forbidden) => Err(Failure::Daemon("the daemon does not let Messenger read its own record".to_string())),
-        Ok(dependency_tools::get::server::response::Frame::Error(error)) => Err(Failure::Daemon(error.0.to_string())),
+    let request = tools::get::client::request::Frame { tool: register::own(registered), arguments: false, relay: None };
+    match tools::get::client::execute::execute(handle, &request).await {
+        Ok(tools::get::server::response::Frame::Found(found)) => Ok(found.agents.into_iter().map(|attached| Agent { template: attached.agent.template, index: attached.agent.index as i64 }).collect()),
+        Ok(tools::get::server::response::Frame::NotFound) => Err(Failure::Daemon("the daemon has no record of Messenger".to_string())),
+        Ok(tools::get::server::response::Frame::Forbidden) => Err(Failure::Daemon("the daemon does not let Messenger read its own record".to_string())),
+        Ok(tools::get::server::response::Frame::Error(error)) => Err(Failure::Daemon(error.0.to_string())),
         Err(error) => Err(Failure::Daemon(error.to_string())),
     }
 }

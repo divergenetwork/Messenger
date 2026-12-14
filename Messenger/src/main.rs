@@ -1,5 +1,5 @@
 //! Messenger, as a tool container: direct messages and group chats
-//! between the agents attached to it.
+//! between the agents that have it.
 //!
 //! The program is an HTTP server on the container's loopback, at the
 //! port [`diverge_sdk::container_proxy::inside::port()`] names: `POST

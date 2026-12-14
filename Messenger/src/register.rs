@@ -10,7 +10,7 @@ use diverge_sdk::container_proxy::inside::register::request::Request;
 use diverge_sdk::container_proxy::inside::register::response::Response;
 use diverge_sdk::daemon::{key, reference};
 use diverge_sdk::shared::containers::request::Which;
-use diverge_sdk::shared::permission::{Grant, agents, agents_templates, dependency_tools};
+use diverge_sdk::shared::permission::{Grant, agents, agents_templates, tools};
 use serde_json::{Value, json};
 
 use crate::arguments::Arguments;
@@ -29,13 +29,13 @@ pub fn registered() -> Option<&'static Request> {
 }
 
 /// Messenger itself, as a request of the daemon names it.
-pub fn own(registered: &Request) -> reference::Dependency {
-    reference::Dependency { template: registered.template.clone(), owner: reference::Owner::Template }
+pub fn own(registered: &Request) -> reference::Tool {
+    reference::Tool { template: registered.template.clone(), owner: reference::Owner::Template }
 }
 
 /// What Messenger asks of the daemon:
 ///
-/// 1. `get` over itself, whose record lists the agents attached to it.
+/// 1. `get` over itself, whose record lists the agents that have it.
 /// 2. `list` over the templates of those agents, which carry their
 ///    images' digests.
 /// 3. `message` over those agents, to notify them of what they have
@@ -43,7 +43,7 @@ pub fn own(registered: &Request) -> reference::Dependency {
 fn permissions() -> Vec<Grant> {
     vec![
         Grant::Agents(agents::Permission::Over { actions: vec![agents::Over::Message], within: agents::Within::Attached }),
-        Grant::DependencyTools(dependency_tools::Permission::Over { actions: vec![dependency_tools::Over::Get], within: dependency_tools::Within::Itself }),
+        Grant::Tools(tools::Permission::Over { actions: vec![tools::Over::Get], within: tools::Within::Itself }),
         Grant::AgentsTemplates(agents_templates::Permission::Over { actions: vec![agents_templates::Over::List], within: agents_templates::Within::Attached }),
     ]
 }
