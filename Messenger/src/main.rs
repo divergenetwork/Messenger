@@ -66,12 +66,22 @@ fn schema() {
     }
 }
 
+/// The MCP sessions, which never time out: a session lasts as long as
+/// its caller keeps it, an account's `tools connect` as much as an
+/// agent's.
+fn sessions() -> Arc<LocalSessionManager> {
+    let mut sessions = LocalSessionManager::default();
+    sessions.session_config.keep_alive = None;
+    sessions.session_config.init_timeout = None;
+    Arc::new(sessions)
+}
+
 /// The server, for the container's life. Every MCP session shares one
 /// [`Messenger`].
 async fn serve() {
     let state = Arc::new(State::default());
     let messenger = Messenger::new(state.clone());
-    let mcp = StreamableHttpService::new(move || Ok(messenger.clone()), Arc::new(LocalSessionManager::default()), StreamableHttpServerConfig::default());
+    let mcp = StreamableHttpService::new(move || Ok(messenger.clone()), sessions(), StreamableHttpServerConfig::default());
     let app = axum::Router::new().route("/register", axum::routing::post(register::register)).nest_service("/mcp", mcp).with_state(state);
     let listener = tokio::net::TcpListener::bind(("127.0.0.1", diverge_sdk::container_proxy::inside::port())).await.expect("the port could not be bound");
     axum::serve(listener, app).await.expect("the server stopped unexpectedly");
