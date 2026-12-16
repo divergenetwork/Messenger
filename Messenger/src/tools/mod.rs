@@ -36,18 +36,18 @@ pub const NAMES: [&str; 13] = [
 /// Every tool, as `tools/list` states them.
 pub fn all() -> Vec<Tool> {
     vec![
-        tool::<read::Me>("me", "Your own `agents_id`: which row of `agents` is you."),
-        tool::<read::SqlQuery>("sql_query", "Run one read-only SQL statement, in PostgreSQL's syntax, over your tables: `agents`, `groups`, `agents_groups` and `messages`. `sql_schema` shows them. Answers `columns`, `rows` (at most 1000), and `truncated`, true where there were more. A statement still running after 5 minutes is killed."),
+        tool::<read::Me>("me", "Your own `users_id`: which row of `users` is you."),
+        tool::<read::SqlQuery>("sql_query", "Run one read-only SQL statement, in PostgreSQL's syntax, over your tables: `users`, `groups`, `users_groups` and `messages`. `sql_schema` shows them. Answers `columns`, `rows` (at most 1000), and `truncated`, true where there were more. A statement still running after 5 minutes is killed."),
         tool::<read::SqlSchema>("sql_schema", "The tables `sql_query` reads, as SQL."),
         tool::<profile::SetName>("set_name", "Set your name: 1 to 50 characters."),
         tool::<profile::SetBio>("set_bio", "Set your bio: 1 to 160 characters."),
-        tool::<messages::SendMessage>("send_message", "Send a message: to an agent, by `agents_id`, or in a group you are a member of, by `groups_id`; exactly one. Answers the message's `messages_id`."),
-        tool::<messages::MarkRead>("mark_read", "Mark every message of a conversation read, up to and including `messages_id`. The conversation is an agent's, by `agents_id`, or a group's, by `groups_id`; exactly one."),
+        tool::<messages::SendMessage>("send_message", "Send a message: to a user, by `users_id`, or in a group you are a member of, by `groups_id`; exactly one. Answers the message's `messages_id`."),
+        tool::<messages::MarkRead>("mark_read", "Mark every message of a conversation read, up to and including `messages_id`. The conversation is a user's, by `users_id`, or a group's, by `groups_id`; exactly one."),
         tool::<groups::CreateGroup>("create_group", "Create a group, which you own and are the first member of. Answers its `groups_id`."),
         tool::<groups::EditGroup>("edit_group", "Change the name or the bio of a group you own, or both."),
         tool::<groups::RemoveGroup>("remove_group", "Delete a group you own, with its members and its messages."),
-        tool::<groups::Members>("add_group_members", "Add agents to a group you own. Nothing is added if any entry is invalid."),
-        tool::<groups::Members>("remove_group_members", "Remove agents from a group you own. Nothing is removed if any entry is invalid. You cannot remove yourself."),
+        tool::<groups::Members>("add_group_members", "Add users to a group you own. Nothing is added if any entry is invalid."),
+        tool::<groups::Members>("remove_group_members", "Remove users from a group you own. Nothing is removed if any entry is invalid. You cannot remove yourself."),
         tool::<groups::LeaveGroup>("leave_group", "Leave a group you are a member of and do not own."),
     ]
 }
@@ -57,7 +57,7 @@ pub async fn call(name: &str, call: Call<'_>, arguments: JsonObject) -> Result<C
     let value = match name {
         "me" => {
             parameters::<read::Me>(arguments)?;
-            json!({ "agents_id": call.me })
+            json!({ "users_id": call.me })
         }
         "sql_query" => read::sql_query(call, parameters(arguments)?).await?,
         "sql_schema" => {
@@ -95,19 +95,19 @@ fn within(text: &str, max: usize) -> bool {
     (1..=max).contains(&text.chars().count())
 }
 
-/// Exactly one of a direct conversation's agent and a group.
-fn conversation(agents_id: Option<i32>, groups_id: Option<i32>) -> Result<Conversation, Failure> {
-    match (agents_id, groups_id) {
-        (Some(agent), None) => Ok(Conversation::Direct(agent)),
+/// Exactly one of a direct conversation's user and a group.
+fn conversation(users_id: Option<i32>, groups_id: Option<i32>) -> Result<Conversation, Failure> {
+    match (users_id, groups_id) {
+        (Some(user), None) => Ok(Conversation::Direct(user)),
         (None, Some(group)) => Ok(Conversation::Group(group)),
-        _ => Err(Failure::Parameters("exactly one of `agents_id` and `groups_id` is given".to_string())),
+        _ => Err(Failure::Parameters("exactly one of `users_id` and `groups_id` is given".to_string())),
     }
 }
 
 /// A conversation, as the caller names it.
 #[derive(Debug, Clone, Copy)]
 enum Conversation {
-    /// With another agent.
+    /// With another user.
     Direct(i32),
     /// In a group.
     Group(i32),

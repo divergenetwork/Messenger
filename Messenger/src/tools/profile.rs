@@ -29,7 +29,7 @@ pub async fn set_name(call: Call<'_>, parameters: SetName) -> Result<Value, Fail
         return Err(refused!("a name is 1 to 50 characters"));
     }
     let pool = call.state.store.pool(&call.state.client).await?;
-    sqlx::query("UPDATE messenger.agents SET name = $2 WHERE id = $1").bind(call.me).bind(&parameters.name).execute(pool).await?;
+    sqlx::query("UPDATE messenger.users SET name = $2 WHERE id = $1").bind(call.me).bind(&parameters.name).execute(pool).await?;
     Ok(json!({}))
 }
 
@@ -39,6 +39,6 @@ pub async fn set_bio(call: Call<'_>, parameters: SetBio) -> Result<Value, Failur
         return Err(refused!("a bio is 1 to 160 characters"));
     }
     let pool = call.state.store.pool(&call.state.client).await?;
-    sqlx::query("UPDATE messenger.agents SET bio = $2 WHERE id = $1").bind(call.me).bind(&parameters.bio).execute(pool).await?;
+    sqlx::query("UPDATE messenger.users SET bio = $2 WHERE id = $1").bind(call.me).bind(&parameters.bio).execute(pool).await?;
     Ok(json!({}))
 }

@@ -1,25 +1,28 @@
 //! The backing store: the template compartment, as its owner.
 //!
-//! Every agent's tables are views of these, made per agent by
+//! Every user's tables are views of these, made per user by
 //! [`views`](crate::views). The store is the schema `messenger`, which
-//! no agent's role may use.
+//! no user's role may use.
 //!
-//! - `agents`: one row per agent that has Messenger. An id is never given twice:
-//!   a removed agent's id stays reserved.
+//! - `users`: one row per user, of one of two kinds. An `agent` is one
+//!   that has Messenger, by its template and index, with its image's
+//!   digest. An `account` is one allowed to use Messenger, by its
+//!   identity. An id is never given twice: a removed user's id stays
+//!   reserved.
 //! - `groups`, and `members`, a row per member of each.
-//! - `messages`: a direct message by its two agents, `low` < `high`; a
+//! - `messages`: a direct message by its two users, `low` < `high`; a
 //!   group message by its group. `number` counts each conversation's
-//!   messages from 0. The sender is no key, and outlives its agent.
-//! - `reads`: how far each agent has read each conversation, by the
-//!   conversation's other agent or its group.
+//!   messages from 0. The sender is no key, and outlives its user.
+//! - `reads`: how far each user has read each conversation, by the
+//!   conversation's other user or its group.
 //! - `notified`: when the last notification delivered to each agent
 //!   counted its unread messages. It is the clock of
 //!   [`notify`](crate::notify), and what it reads again after a
-//!   restart.
+//!   restart. Only agents are notified.
 //!
-//! Removing an agent removes, by cascade, its memberships, the groups
-//! it owns with their messages, and its direct conversations; the
-//! messages it sent in other groups stay.
+//! Removing a user removes, by cascade, its memberships, the groups it
+//! owns with their messages, and its direct conversations; the messages
+//! it sent in other groups stay.
 
 use std::time::Duration;
 
@@ -36,21 +39,29 @@ use crate::failure::Failure;
 const DDL: &str = r#"
 CREATE SCHEMA IF NOT EXISTS messenger;
 
-CREATE TABLE IF NOT EXISTS messenger.agents (
+CREATE TABLE IF NOT EXISTS messenger.users (
     id          INTEGER     GENERATED ALWAYS AS IDENTITY PRIMARY KEY,
-    template    TEXT        NOT NULL,
-    agent_index BIGINT      NOT NULL,
-    digest      TEXT        NOT NULL,
+    kind        TEXT        NOT NULL CHECK (kind IN ('agent', 'account')),
+    template    TEXT,
+    agent_index BIGINT,
+    digest      TEXT,
+    issuer      TEXT,
+    subject     TEXT,
     name        TEXT,
     bio         TEXT,
     created_at  TIMESTAMPTZ NOT NULL DEFAULT clock_timestamp(),
     views       INTEGER     NOT NULL DEFAULT 0,
-    UNIQUE (template, agent_index)
+    CONSTRAINT users_agent_columns CHECK (kind <> 'agent' OR (
+        template IS NOT NULL AND agent_index IS NOT NULL AND digest IS NOT NULL AND issuer IS NULL AND subject IS NULL)),
+    CONSTRAINT users_account_columns CHECK (kind <> 'account' OR (
+        issuer IS NOT NULL AND subject IS NOT NULL AND template IS NULL AND agent_index IS NULL AND digest IS NULL))
 );
+CREATE UNIQUE INDEX IF NOT EXISTS users_agent ON messenger.users (template, agent_index) WHERE kind = 'agent';
+CREATE UNIQUE INDEX IF NOT EXISTS users_account ON messenger.users (issuer, subject) WHERE kind = 'account';
 
 CREATE TABLE IF NOT EXISTS messenger.groups (
     id         INTEGER     GENERATED ALWAYS AS IDENTITY PRIMARY KEY,
-    owner      INTEGER     NOT NULL REFERENCES messenger.agents (id) ON DELETE CASCADE,
+    owner      INTEGER     NOT NULL REFERENCES messenger.users (id) ON DELETE CASCADE,
     name       TEXT        NOT NULL,
     bio        TEXT        NOT NULL,
     created_at TIMESTAMPTZ NOT NULL DEFAULT clock_timestamp(),
@@ -59,14 +70,14 @@ CREATE TABLE IF NOT EXISTS messenger.groups (
 
 CREATE TABLE IF NOT EXISTS messenger.members (
     group_id INTEGER NOT NULL REFERENCES messenger.groups (id) ON DELETE CASCADE,
-    agent_id INTEGER NOT NULL REFERENCES messenger.agents (id) ON DELETE CASCADE,
-    PRIMARY KEY (group_id, agent_id)
+    user_id  INTEGER NOT NULL REFERENCES messenger.users (id) ON DELETE CASCADE,
+    PRIMARY KEY (group_id, user_id)
 );
-CREATE INDEX IF NOT EXISTS members_agent ON messenger.members (agent_id, group_id);
+CREATE INDEX IF NOT EXISTS members_user ON messenger.members (user_id, group_id);
 
 CREATE TABLE IF NOT EXISTS messenger.messages (
-    low        INTEGER     REFERENCES messenger.agents (id) ON DELETE CASCADE,
-    high       INTEGER     REFERENCES messenger.agents (id) ON DELETE CASCADE,
+    low        INTEGER     REFERENCES messenger.users (id) ON DELETE CASCADE,
+    high       INTEGER     REFERENCES messenger.users (id) ON DELETE CASCADE,
     group_id   INTEGER     REFERENCES messenger.groups (id) ON DELETE CASCADE,
     number     INTEGER     NOT NULL,
     sender     INTEGER     NOT NULL,
@@ -81,33 +92,33 @@ CREATE INDEX IF NOT EXISTS messages_high ON messenger.messages (high, low, numbe
 CREATE INDEX IF NOT EXISTS messages_group ON messenger.messages (group_id, number) WHERE group_id IS NOT NULL;
 
 CREATE TABLE IF NOT EXISTS messenger.reads (
-    reader   INTEGER NOT NULL REFERENCES messenger.agents (id) ON DELETE CASCADE,
-    agent_id INTEGER REFERENCES messenger.agents (id) ON DELETE CASCADE,
+    reader   INTEGER NOT NULL REFERENCES messenger.users (id) ON DELETE CASCADE,
+    user_id  INTEGER REFERENCES messenger.users (id) ON DELETE CASCADE,
     group_id INTEGER REFERENCES messenger.groups (id) ON DELETE CASCADE,
     through  INTEGER NOT NULL,
-    CHECK ((agent_id IS NULL) <> (group_id IS NULL)),
-    CONSTRAINT reads_key UNIQUE NULLS NOT DISTINCT (reader, agent_id, group_id)
+    CHECK ((user_id IS NULL) <> (group_id IS NULL)),
+    CONSTRAINT reads_key UNIQUE NULLS NOT DISTINCT (reader, user_id, group_id)
 );
 
 CREATE TABLE IF NOT EXISTS messenger.notified (
-    agent_id INTEGER     PRIMARY KEY REFERENCES messenger.agents (id) ON DELETE CASCADE,
-    counted  TIMESTAMPTZ NOT NULL
+    user_id INTEGER     PRIMARY KEY REFERENCES messenger.users (id) ON DELETE CASCADE,
+    counted TIMESTAMPTZ NOT NULL
 );
 "#;
 
-/// The unread messages of the agent `agent` names, a column or a
+/// The unread messages of the user `user` names, a column or a
 /// parameter: sent by another, in its direct conversations or its
 /// groups, past how far it has read. Their `created_at`.
-fn unread(agent: &str) -> String {
+fn unread(user: &str) -> String {
     format!(
         "SELECT x.created_at FROM messenger.messages x \
-         LEFT JOIN messenger.reads r ON r.reader = {agent} AND ( \
-             (x.group_id IS NULL AND r.group_id IS NULL AND r.agent_id = CASE WHEN x.low = {agent} THEN x.high ELSE x.low END) \
-             OR (x.group_id IS NOT NULL AND r.agent_id IS NULL AND r.group_id = x.group_id)) \
-         WHERE x.sender <> {agent} \
+         LEFT JOIN messenger.reads r ON r.reader = {user} AND ( \
+             (x.group_id IS NULL AND r.group_id IS NULL AND r.user_id = CASE WHEN x.low = {user} THEN x.high ELSE x.low END) \
+             OR (x.group_id IS NOT NULL AND r.user_id IS NULL AND r.group_id = x.group_id)) \
+         WHERE x.sender <> {user} \
            AND x.number > COALESCE(r.through, -1) \
-           AND ((x.group_id IS NULL AND (x.low = {agent} OR x.high = {agent})) \
-                OR x.group_id IN (SELECT group_id FROM messenger.members WHERE agent_id = {agent}))"
+           AND ((x.group_id IS NULL AND (x.low = {user} OR x.high = {user})) \
+                OR x.group_id IN (SELECT group_id FROM messenger.members WHERE user_id = {user}))"
     )
 }
 
@@ -131,7 +142,8 @@ pub struct Pending {
     pub now: String,
 }
 
-/// What the agent is owed, or `None` where it is gone.
+/// What the agent is owed, or `None` where it is gone, or is no agent:
+/// only agents are notified.
 pub async fn pending(pool: &PgPool, agent: i32, interval: Duration) -> Result<Option<Pending>, Failure> {
     let statement = format!(
         "WITH unread AS ({}) \
@@ -140,8 +152,8 @@ pub async fn pending(pool: &PgPool, agent: i32, interval: Duration) -> Result<Op
                 EXISTS (SELECT 1 FROM unread WHERE created_at > COALESCE(n.counted, '-infinity')) AS new, \
                 COALESCE(GREATEST(EXTRACT(EPOCH FROM (n.counted + make_interval(secs => $2) - clock_timestamp())), 0), 0)::float8 AS wait, \
                 clock_timestamp()::text AS now \
-         FROM messenger.agents a LEFT JOIN messenger.notified n ON n.agent_id = a.id \
-         WHERE a.id = $1",
+         FROM messenger.users a LEFT JOIN messenger.notified n ON n.user_id = a.id \
+         WHERE a.id = $1 AND a.kind = 'agent'",
         unread("$1")
     );
     let row: Option<(String, i64, i64, bool, f64, String)> = sqlx::query_as(AssertSqlSafe(statement)).bind(agent).bind(interval.as_secs_f64()).fetch_optional(pool).await?;
@@ -152,8 +164,9 @@ pub async fn pending(pool: &PgPool, agent: i32, interval: Duration) -> Result<Op
 /// after its last delivered notification counted.
 pub async fn owed(pool: &PgPool) -> Result<Vec<i32>, Failure> {
     let statement = format!(
-        "SELECT a.id FROM messenger.agents a LEFT JOIN messenger.notified n ON n.agent_id = a.id \
-         WHERE EXISTS (SELECT 1 FROM ({}) AS u WHERE u.created_at > COALESCE(n.counted, '-infinity'))",
+        "SELECT a.id FROM messenger.users a LEFT JOIN messenger.notified n ON n.user_id = a.id \
+         WHERE a.kind = 'agent' \
+           AND EXISTS (SELECT 1 FROM ({}) AS u WHERE u.created_at > COALESCE(n.counted, '-infinity'))",
         unread("a.id")
     );
     Ok(sqlx::query_scalar(AssertSqlSafe(statement)).fetch_all(pool).await?)
@@ -163,8 +176,8 @@ pub async fn owed(pool: &PgPool) -> Result<Vec<i32>, Failure> {
 /// messages at `counted`.
 pub async fn notified(pool: &PgPool, agent: i32, counted: &str) -> Result<(), Failure> {
     sqlx::query(
-        "INSERT INTO messenger.notified (agent_id, counted) VALUES ($1, $2::timestamptz) \
-         ON CONFLICT (agent_id) DO UPDATE SET counted = GREATEST(notified.counted, EXCLUDED.counted)",
+        "INSERT INTO messenger.notified (user_id, counted) VALUES ($1, $2::timestamptz) \
+         ON CONFLICT (user_id) DO UPDATE SET counted = GREATEST(notified.counted, EXCLUDED.counted)",
     )
     .bind(agent)
     .bind(counted)

@@ -13,9 +13,9 @@ use crate::notify;
 #[derive(Debug, Deserialize, schemars::JsonSchema)]
 #[serde(deny_unknown_fields)]
 pub struct SendMessage {
-    /// The agent to send it to, for a direct message.
+    /// The user to send it to, for a direct message.
     #[serde(default)]
-    pub agents_id: Option<i32>,
+    pub users_id: Option<i32>,
     /// The group to send it in, for a group message.
     #[serde(default)]
     pub groups_id: Option<i32>,
@@ -31,9 +31,9 @@ pub struct SendMessage {
 #[derive(Debug, Deserialize, schemars::JsonSchema)]
 #[serde(deny_unknown_fields)]
 pub struct MarkRead {
-    /// The agent of a direct conversation.
+    /// The user of a direct conversation.
     #[serde(default)]
-    pub agents_id: Option<i32>,
+    pub users_id: Option<i32>,
     /// A group's conversation.
     #[serde(default)]
     pub groups_id: Option<i32>,
@@ -45,29 +45,29 @@ pub struct MarkRead {
 /// A conversation the caller is in, as the store keys it.
 #[derive(Debug, Clone, Copy)]
 enum Key {
-    /// A direct conversation, by its two agents, `low` < `high`.
+    /// A direct conversation, by its two users, `low` < `high`.
     Direct { low: i32, high: i32 },
     /// A group's.
     Group(i32),
 }
 
-/// The conversation, if the caller is in it: a direct one with an
-/// agent that is not the caller and exists, or a group's the caller
+/// The conversation, if the caller is in it: a direct one with a
+/// user that is not the caller and exists, or a group's the caller
 /// is a member of.
 async fn key(pool: &PgPool, me: i32, conversation: Conversation) -> Result<Key, Failure> {
     match conversation {
-        Conversation::Direct(agent) => {
-            if agent == me {
-                return Err(refused!("a direct conversation is with another agent, not with yourself"));
+        Conversation::Direct(user) => {
+            if user == me {
+                return Err(refused!("a direct conversation is with another user, not with yourself"));
             }
-            let exists: bool = sqlx::query_scalar("SELECT EXISTS (SELECT 1 FROM messenger.agents WHERE id = $1)").bind(agent).fetch_one(pool).await?;
+            let exists: bool = sqlx::query_scalar("SELECT EXISTS (SELECT 1 FROM messenger.users WHERE id = $1)").bind(user).fetch_one(pool).await?;
             if !exists {
-                return Err(refused!("there is no agent {agent}"));
+                return Err(refused!("there is no user {user}"));
             }
-            Ok(Key::Direct { low: me.min(agent), high: me.max(agent) })
+            Ok(Key::Direct { low: me.min(user), high: me.max(user) })
         }
         Conversation::Group(group) => {
-            let member: bool = sqlx::query_scalar("SELECT EXISTS (SELECT 1 FROM messenger.members WHERE group_id = $1 AND agent_id = $2)").bind(group).bind(me).fetch_one(pool).await?;
+            let member: bool = sqlx::query_scalar("SELECT EXISTS (SELECT 1 FROM messenger.members WHERE group_id = $1 AND user_id = $2)").bind(group).bind(me).fetch_one(pool).await?;
             if !member {
                 return Err(refused!("you are not a member of group {group}"));
             }
@@ -93,7 +93,7 @@ pub async fn send_message(call: Call<'_>, parameters: SendMessage) -> Result<Val
         return Err(refused!("a message is never empty"));
     }
     let pool = call.state.store.pool(&call.state.client).await?;
-    let key = key(pool, call.me, conversation(parameters.agents_id, parameters.groups_id)?).await?;
+    let key = key(pool, call.me, conversation(parameters.users_id, parameters.groups_id)?).await?;
     let mut transaction = pool.begin().await?;
     let (lock_a, lock_b) = match key {
         Key::Direct { low, high } => (low, high),
@@ -122,7 +122,7 @@ pub async fn send_message(call: Call<'_>, parameters: SendMessage) -> Result<Val
         .await?;
     let recipients: Vec<i32> = match key {
         Key::Direct { low, high } => vec![if low == call.me { high } else { low }],
-        Key::Group(group) => sqlx::query_scalar("SELECT agent_id FROM messenger.members WHERE group_id = $1 AND agent_id <> $2").bind(group).bind(call.me).fetch_all(&mut *transaction).await?,
+        Key::Group(group) => sqlx::query_scalar("SELECT user_id FROM messenger.members WHERE group_id = $1 AND user_id <> $2").bind(group).bind(call.me).fetch_all(&mut *transaction).await?,
     };
     transaction.commit().await?;
     for recipient in recipients {
@@ -134,22 +134,22 @@ pub async fn send_message(call: Call<'_>, parameters: SendMessage) -> Result<Val
 /// `mark_read`: how far the caller has read only ever grows.
 pub async fn mark_read(call: Call<'_>, parameters: MarkRead) -> Result<Value, Failure> {
     let pool = call.state.store.pool(&call.state.client).await?;
-    let key = key(pool, call.me, conversation(parameters.agents_id, parameters.groups_id)?).await?;
+    let key = key(pool, call.me, conversation(parameters.users_id, parameters.groups_id)?).await?;
     let mut connection = pool.acquire().await?;
     let count = count(&mut connection, key).await?;
     if !(0..count).contains(&parameters.messages_id) {
         return Err(refused!("there is no message {} in this conversation", parameters.messages_id));
     }
-    let (agent, group) = match key {
+    let (user, group) = match key {
         Key::Direct { low, high } => (Some(if low == call.me { high } else { low }), None),
         Key::Group(group) => (None, Some(group)),
     };
     sqlx::query(
-        "INSERT INTO messenger.reads (reader, agent_id, group_id, through) VALUES ($1, $2, $3, $4) \
+        "INSERT INTO messenger.reads (reader, user_id, group_id, through) VALUES ($1, $2, $3, $4) \
          ON CONFLICT ON CONSTRAINT reads_key DO UPDATE SET through = GREATEST(reads.through, EXCLUDED.through)",
     )
     .bind(call.me)
-    .bind(agent)
+    .bind(user)
     .bind(group)
     .bind(parameters.messages_id)
     .execute(&mut *connection)

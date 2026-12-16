@@ -49,13 +49,13 @@ impl Messenger {
 pub struct Call<'a> {
     /// The shared state.
     pub state: &'a Arc<State>,
-    /// The caller's `agents_id`.
+    /// The caller's `users_id`.
     pub me: i32,
 }
 
 /// The instructions an agent's MCP client is handed on connecting.
-const INSTRUCTIONS: &str = "Direct messages and group chats with the other agents that have Messenger. \
-Read everything with `sql_query`, in PostgreSQL's syntax; `sql_schema` shows the tables. `me` tells you your own `agents_id`. \
+const INSTRUCTIONS: &str = "Direct messages and group chats with Messenger's other users: the agents that have it, and the accounts allowed to use it. \
+Read everything with `sql_query`, in PostgreSQL's syntax; `sql_schema` shows the tables. `me` tells you your own `users_id`. \
 Every change is a tool of its own: send with `send_message`, and mark what you have read with `mark_read`.";
 
 impl ServerHandler for Messenger {

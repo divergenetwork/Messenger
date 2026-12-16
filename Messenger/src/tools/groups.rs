@@ -1,4 +1,4 @@
-//! The group tools. Only a group's owner, the agent that created it,
+//! The group tools. Only a group's owner, the user that created it,
 //! edits it, removes it, and adds or removes its members; the owner
 //! never leaves its own group.
 
@@ -58,8 +58,8 @@ pub struct RemoveGroup {
 pub struct Members {
     /// The group, which you own.
     pub groups_id: i32,
-    /// The agents. Never empty.
-    pub agents_ids: Vec<i32>,
+    /// The users. Never empty.
+    pub users_ids: Vec<i32>,
 }
 
 /// `leave_group`'s parameters.
@@ -104,7 +104,7 @@ pub async fn create_group(call: Call<'_>, parameters: CreateGroup) -> Result<Val
         .fetch_one(&mut *transaction)
         .await
         .map_err(|error| taken(error, &parameters.groups_name))?;
-    sqlx::query("INSERT INTO messenger.members (group_id, agent_id) VALUES ($1, $2)").bind(group).bind(call.me).execute(&mut *transaction).await?;
+    sqlx::query("INSERT INTO messenger.members (group_id, user_id) VALUES ($1, $2)").bind(group).bind(call.me).execute(&mut *transaction).await?;
     transaction.commit().await?;
     Ok(json!({ "groups_id": group }))
 }
@@ -151,29 +151,29 @@ enum Change {
     Remove,
 }
 
-/// Every invalid entry, each with why: none an agent, one twice, one
+/// Every invalid entry, each with why: none a user, one twice, one
 /// already a member to add, one not a member or the owner to remove.
-async fn invalid(pool: &PgPool, me: i32, group: i32, agents: &[i32], change: Change) -> Result<BTreeMap<i32, &'static str>, Failure> {
-    let existing: BTreeSet<i32> = sqlx::query_scalar("SELECT id FROM messenger.agents WHERE id = ANY($1)").bind(agents).fetch_all(pool).await?.into_iter().collect();
-    let members: BTreeSet<i32> = sqlx::query_scalar("SELECT agent_id FROM messenger.members WHERE group_id = $1 AND agent_id = ANY($2)").bind(group).bind(agents).fetch_all(pool).await?.into_iter().collect();
+async fn invalid(pool: &PgPool, me: i32, group: i32, users: &[i32], change: Change) -> Result<BTreeMap<i32, &'static str>, Failure> {
+    let existing: BTreeSet<i32> = sqlx::query_scalar("SELECT id FROM messenger.users WHERE id = ANY($1)").bind(users).fetch_all(pool).await?.into_iter().collect();
+    let members: BTreeSet<i32> = sqlx::query_scalar("SELECT user_id FROM messenger.members WHERE group_id = $1 AND user_id = ANY($2)").bind(group).bind(users).fetch_all(pool).await?.into_iter().collect();
     let mut seen = BTreeSet::new();
     let mut invalid = BTreeMap::new();
-    for &agent in agents {
-        let why = if !seen.insert(agent) {
+    for &user in users {
+        let why = if !seen.insert(user) {
             Some("given twice")
-        } else if !existing.contains(&agent) {
-            Some("no such agent")
-        } else if change == Change::Add && members.contains(&agent) {
+        } else if !existing.contains(&user) {
+            Some("no such user")
+        } else if change == Change::Add && members.contains(&user) {
             Some("already a member")
-        } else if change == Change::Remove && agent == me {
+        } else if change == Change::Remove && user == me {
             Some("the owner, who never leaves its own group")
-        } else if change == Change::Remove && !members.contains(&agent) {
+        } else if change == Change::Remove && !members.contains(&user) {
             Some("not a member")
         } else {
             None
         };
         if let Some(why) = why {
-            invalid.entry(agent).or_insert(why);
+            invalid.entry(user).or_insert(why);
         }
     }
     Ok(invalid)
@@ -181,24 +181,24 @@ async fn invalid(pool: &PgPool, me: i32, group: i32, agents: &[i32], change: Cha
 
 /// `add_group_members` and `remove_group_members`: all or nothing.
 async fn change(call: Call<'_>, parameters: Members, change: Change) -> Result<Value, Failure> {
-    if parameters.agents_ids.is_empty() {
-        return Err(refused!("`agents_ids` is never empty"));
+    if parameters.users_ids.is_empty() {
+        return Err(refused!("`users_ids` is never empty"));
     }
     let pool = call.state.store.pool(&call.state.client).await?;
     owned(pool, call.me, parameters.groups_id).await?;
-    let invalid = invalid(pool, call.me, parameters.groups_id, &parameters.agents_ids, change).await?;
+    let invalid = invalid(pool, call.me, parameters.groups_id, &parameters.users_ids, change).await?;
     if !invalid.is_empty() {
-        let entries: Vec<String> = invalid.iter().map(|(agent, why)| format!("{agent} ({why})")).collect();
+        let entries: Vec<String> = invalid.iter().map(|(user, why)| format!("{user} ({why})")).collect();
         return Err(refused!("nothing was changed, since these entries are invalid: {}", entries.join(", ")));
     }
     let statement = match change {
-        Change::Add => "INSERT INTO messenger.members (group_id, agent_id) SELECT $1, UNNEST($2::integer[])",
-        Change::Remove => "DELETE FROM messenger.members WHERE group_id = $1 AND agent_id = ANY($2)",
+        Change::Add => "INSERT INTO messenger.members (group_id, user_id) SELECT $1, UNNEST($2::integer[])",
+        Change::Remove => "DELETE FROM messenger.members WHERE group_id = $1 AND user_id = ANY($2)",
     };
     let mut transaction = pool.begin().await?;
-    sqlx::query(statement).bind(parameters.groups_id).bind(&parameters.agents_ids).execute(&mut *transaction).await?;
+    sqlx::query(statement).bind(parameters.groups_id).bind(&parameters.users_ids).execute(&mut *transaction).await?;
     if change == Change::Remove {
-        sqlx::query("DELETE FROM messenger.reads WHERE group_id = $1 AND reader = ANY($2)").bind(parameters.groups_id).bind(&parameters.agents_ids).execute(&mut *transaction).await?;
+        sqlx::query("DELETE FROM messenger.reads WHERE group_id = $1 AND reader = ANY($2)").bind(parameters.groups_id).bind(&parameters.users_ids).execute(&mut *transaction).await?;
     }
     transaction.commit().await?;
     Ok(json!({}))
@@ -217,7 +217,7 @@ pub async fn remove_group_members(call: Call<'_>, parameters: Members) -> Result
 /// `leave_group`.
 pub async fn leave_group(call: Call<'_>, parameters: LeaveGroup) -> Result<Value, Failure> {
     let pool = call.state.store.pool(&call.state.client).await?;
-    let owner: Option<i32> = sqlx::query_scalar("SELECT g.owner FROM messenger.groups g JOIN messenger.members m ON m.group_id = g.id AND m.agent_id = $2 WHERE g.id = $1")
+    let owner: Option<i32> = sqlx::query_scalar("SELECT g.owner FROM messenger.groups g JOIN messenger.members m ON m.group_id = g.id AND m.user_id = $2 WHERE g.id = $1")
         .bind(parameters.groups_id)
         .bind(call.me)
         .fetch_optional(pool)
@@ -227,7 +227,7 @@ pub async fn leave_group(call: Call<'_>, parameters: LeaveGroup) -> Result<Value
         Some(owner) if owner == call.me => Err(refused!("you own group {}, and the owner never leaves its own group; `remove_group` deletes it", parameters.groups_id)),
         Some(_) => {
             let mut transaction = pool.begin().await?;
-            sqlx::query("DELETE FROM messenger.members WHERE group_id = $1 AND agent_id = $2").bind(parameters.groups_id).bind(call.me).execute(&mut *transaction).await?;
+            sqlx::query("DELETE FROM messenger.members WHERE group_id = $1 AND user_id = $2").bind(parameters.groups_id).bind(call.me).execute(&mut *transaction).await?;
             sqlx::query("DELETE FROM messenger.reads WHERE group_id = $1 AND reader = $2").bind(parameters.groups_id).bind(call.me).execute(&mut *transaction).await?;
             transaction.commit().await?;
             Ok(json!({}))

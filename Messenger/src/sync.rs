@@ -74,7 +74,7 @@ impl Sync {
 /// The agent's id, where the store has it.
 async fn id(state: &State, agent: &Agent) -> Result<Option<i32>, Failure> {
     let pool = state.store.pool(&state.client).await?;
-    Ok(sqlx::query_scalar("SELECT id FROM messenger.agents WHERE template = $1 AND agent_index = $2").bind(&agent.template).bind(agent.index).fetch_optional(pool).await?)
+    Ok(sqlx::query_scalar("SELECT id FROM messenger.users WHERE kind = 'agent' AND template = $1 AND agent_index = $2").bind(&agent.template).bind(agent.index).fetch_optional(pool).await?)
 }
 
 /// The digest of each new agent's template: the store's, where it
@@ -85,7 +85,7 @@ async fn digests(state: &State, pool: &PgPool, attached: Vec<Agent>) -> Result<V
     let templates: Vec<&str> = attached.iter().map(|agent| agent.template.as_str()).collect();
     let indices: Vec<i64> = attached.iter().map(|agent| agent.index).collect();
     let known: HashSet<(String, i64)> = sqlx::query_as(
-        "SELECT a.template, a.agent_index FROM messenger.agents a JOIN UNNEST($1::text[], $2::bigint[]) AS l (template, agent_index) USING (template, agent_index)",
+        "SELECT a.template, a.agent_index FROM messenger.users a JOIN UNNEST($1::text[], $2::bigint[]) AS l (template, agent_index) USING (template, agent_index) WHERE a.kind = 'agent'",
     )
     .bind(&templates)
     .bind(&indices)
@@ -98,7 +98,7 @@ async fn digests(state: &State, pool: &PgPool, attached: Vec<Agent>) -> Result<V
         return Ok(Vec::new());
     }
     let wanted: Vec<&str> = new.iter().map(|agent| agent.template.as_str()).collect::<BTreeSet<_>>().into_iter().collect();
-    let mut digests: HashMap<String, String> = sqlx::query_as("SELECT DISTINCT ON (template) template, digest FROM messenger.agents WHERE template = ANY($1)").bind(&wanted).fetch_all(pool).await?.into_iter().collect();
+    let mut digests: HashMap<String, String> = sqlx::query_as("SELECT DISTINCT ON (template) template, digest FROM messenger.users WHERE kind = 'agent' AND template = ANY($1)").bind(&wanted).fetch_all(pool).await?.into_iter().collect();
     let missing: BTreeSet<String> = wanted.iter().filter(|template| !digests.contains_key(**template)).map(|template| template.to_string()).collect();
     digests.extend(state.daemon.digests(&state.client, missing).await?);
     Ok(new
@@ -130,10 +130,10 @@ async fn sync(state: &State, registered: &Request) -> Result<(), Failure> {
     // template's digest never changes, since its id is its hash.
     if !new.is_empty() {
         sqlx::query(
-            "INSERT INTO messenger.agents (template, agent_index, digest) \
-             SELECT l.template, l.agent_index, l.digest FROM UNNEST($1::text[], $2::bigint[], $3::text[]) AS l (template, agent_index, digest) \
-             WHERE NOT EXISTS (SELECT 1 FROM messenger.agents a WHERE a.template = l.template AND a.agent_index = l.agent_index) \
-             ON CONFLICT (template, agent_index) DO NOTHING",
+            "INSERT INTO messenger.users (kind, template, agent_index, digest) \
+             SELECT 'agent', l.template, l.agent_index, l.digest FROM UNNEST($1::text[], $2::bigint[], $3::text[]) AS l (template, agent_index, digest) \
+             WHERE NOT EXISTS (SELECT 1 FROM messenger.users a WHERE a.kind = 'agent' AND a.template = l.template AND a.agent_index = l.agent_index) \
+             ON CONFLICT (template, agent_index) WHERE kind = 'agent' DO NOTHING",
         )
         .bind(&templates)
         .bind(&indices)
@@ -144,8 +144,8 @@ async fn sync(state: &State, registered: &Request) -> Result<(), Failure> {
     // Rule 5.
     if listed {
         let removed: Vec<i32> = sqlx::query_scalar(
-            "DELETE FROM messenger.agents a \
-             WHERE NOT EXISTS (SELECT 1 FROM UNNEST($1::text[], $2::bigint[]) AS l (template, agent_index) WHERE l.template = a.template AND l.agent_index = a.agent_index) \
+            "DELETE FROM messenger.users a \
+             WHERE a.kind = 'agent' AND NOT EXISTS (SELECT 1 FROM UNNEST($1::text[], $2::bigint[]) AS l (template, agent_index) WHERE l.template = a.template AND l.agent_index = a.agent_index) \
              RETURNING a.id",
         )
         .bind(&listed_templates)
@@ -153,7 +153,7 @@ async fn sync(state: &State, registered: &Request) -> Result<(), Failure> {
         .fetch_all(&mut *transaction)
         .await?;
         for id in removed {
-            sqlx::raw_sql(sqlx::AssertSqlSafe(format!("DROP SCHEMA IF EXISTS a{id} CASCADE"))).execute(&mut *transaction).await?;
+            sqlx::raw_sql(sqlx::AssertSqlSafe(format!("DROP SCHEMA IF EXISTS u{id} CASCADE"))).execute(&mut *transaction).await?;
         }
     }
     transaction.commit().await?;
