@@ -1,25 +1,37 @@
-//! The daemon, as Messenger reaches it: the agents that have it,
-//! their images' digests, and the notifications it sends them.
+//! The daemon, as Messenger reaches it: its users, the agents'
+//! images' digests, and the notifications it sends agents.
 //!
-//! Nothing is held open. Messenger's own record is read once; the
-//! templates' list is read to its `listed` and cancelled, and asked
-//! only for templates Messenger has no digest of yet.
+//! Nothing is held open. Messenger's own record is read once; every
+//! list is read to its `listed` and cancelled. The templates' list is
+//! asked only for templates Messenger has no digest of yet.
 
 use std::collections::{BTreeSet, HashMap};
 
 use diverge_sdk::container_proxy::inside::Client;
 use diverge_sdk::container_proxy::inside::register::request::Request;
 use diverge_sdk::daemon::endpoints::agents::{message, templates};
+use diverge_sdk::daemon::endpoints::{accounts, roles, tools};
 use diverge_sdk::daemon::reference;
-use diverge_sdk::daemon::endpoints::tools;
+use diverge_sdk::shared::Identity;
 use diverge_sdk::wire::client::handle::Handle;
 use futures_util::StreamExt as _;
 use rmcp::model::ContentBlock;
 use tokio::sync::Mutex;
 
 use crate::caller::Agent;
+use crate::eligible;
 use crate::failure::Failure;
 use crate::register;
+
+/// Messenger's users, as one read of the daemon finds them.
+#[derive(Debug, Clone, Default, PartialEq, Eq)]
+pub struct Users {
+    /// Every agent that has Messenger.
+    pub agents: BTreeSet<Agent>,
+    /// Every account allowed to use it: each that holds a role whose
+    /// grants make it a user, and each administrator.
+    pub accounts: BTreeSet<Identity>,
+}
 
 /// The connection to the daemon: dialled on first use, kept, and
 /// dialled again when an ask finds it gone.
@@ -45,10 +57,11 @@ impl Daemon {
         *self.handle.lock().await = None;
     }
 
-    /// Every agent that has Messenger, from its own record: one read.
-    pub async fn attached(&self, client: &Client, registered: &Request) -> Result<Vec<Agent>, Failure> {
+    /// Messenger's users: its own record, the roles and the accounts,
+    /// read at once. Any of the three failing fails the whole.
+    pub async fn users(&self, client: &Client, registered: &Request) -> Result<Users, Failure> {
         let handle = self.handle(client).await?;
-        let outcome = agents(&handle, registered).await;
+        let outcome = users(&handle, registered).await;
         if outcome.is_err() {
             self.forget().await;
         }
@@ -89,16 +102,78 @@ impl Daemon {
     }
 }
 
-/// The agents that have Messenger, from its own record.
-async fn agents(handle: &Handle, registered: &Request) -> Result<Vec<Agent>, Failure> {
+/// Messenger's users: the agents its own record lists, the accounts
+/// holding a role whose grants reach that record, and the
+/// administrators.
+async fn users(handle: &Handle, registered: &Request) -> Result<Users, Failure> {
+    let (messenger, roles, admins) = tokio::try_join!(own(handle, registered), roles(handle), admins(handle))?;
+    let agents = messenger.agents.iter().map(|attached| Agent { template: attached.agent.template.clone(), index: attached.agent.index as i64 }).collect();
+    let mut accounts = admins;
+    for role in roles {
+        if eligible::reaches(&role.grants, &messenger) {
+            accounts.extend(role.accounts);
+        }
+    }
+    Ok(Users { agents, accounts })
+}
+
+/// Messenger's own record.
+async fn own(handle: &Handle, registered: &Request) -> Result<tools::list::server::response::Listed, Failure> {
     let request = tools::get::client::request::Frame { tool: register::own(registered), arguments: false, relay: None };
     match tools::get::client::execute::execute(handle, &request).await {
-        Ok(tools::get::server::response::Frame::Found(found)) => Ok(found.agents.into_iter().map(|attached| Agent { template: attached.agent.template, index: attached.agent.index as i64 }).collect()),
+        Ok(tools::get::server::response::Frame::Found(found)) => Ok(found),
         Ok(tools::get::server::response::Frame::NotFound) => Err(Failure::Daemon("the daemon has no record of Messenger".to_string())),
         Ok(tools::get::server::response::Frame::Forbidden) => Err(Failure::Daemon("the daemon does not let Messenger read its own record".to_string())),
         Ok(tools::get::server::response::Frame::Error(error)) => Err(Failure::Daemon(error.0.to_string())),
         Err(error) => Err(Failure::Daemon(error.to_string())),
     }
+}
+
+/// Every role, with its grants and the accounts holding it.
+async fn roles(handle: &Handle) -> Result<Vec<roles::list::server::response::Role>, Failure> {
+    use roles::list::server::response::Frame;
+    let request = roles::list::client::request::Frame::default();
+    let (mut stream, cancel) = roles::list::client::execute::execute(handle, &request).await.map_err(|error| Failure::Daemon(error.to_string()))?;
+    let mut roles = Vec::new();
+    let outcome = loop {
+        match stream.next().await {
+            Some(Ok(Frame::Added(role))) => roles.push(role),
+            Some(Ok(Frame::Listed)) => break Ok(roles),
+            Some(Ok(Frame::Forbidden)) => break Err(Failure::Daemon("the daemon does not let Messenger list the roles".to_string())),
+            Some(Ok(Frame::Error(error))) => break Err(Failure::Daemon(error.0.to_string())),
+            Some(Ok(Frame::Changed(_) | Frame::Removed(_))) => {}
+            Some(Err(error)) => break Err(Failure::Daemon(error.to_string())),
+            None => break Err(Failure::Daemon("the list of roles ended before it was whole".to_string())),
+        }
+    };
+    let _ = cancel.cancel().await;
+    outcome
+}
+
+/// Every administrator: an identity the daemon's configuration names
+/// that no account is, which holds every grant.
+async fn admins(handle: &Handle) -> Result<BTreeSet<Identity>, Failure> {
+    use accounts::list::server::response::Frame;
+    let request = accounts::list::client::request::Frame::default();
+    let (mut stream, cancel) = accounts::list::client::execute::execute(handle, &request).await.map_err(|error| Failure::Daemon(error.to_string()))?;
+    let mut admins = BTreeSet::new();
+    let outcome = loop {
+        match stream.next().await {
+            Some(Ok(Frame::Added(account))) => {
+                if account.admin {
+                    admins.insert(account.identity);
+                }
+            }
+            Some(Ok(Frame::Listed)) => break Ok(admins),
+            Some(Ok(Frame::Forbidden)) => break Err(Failure::Daemon("the daemon does not let Messenger list the accounts".to_string())),
+            Some(Ok(Frame::Error(error))) => break Err(Failure::Daemon(error.0.to_string())),
+            Some(Ok(Frame::Changed(_) | Frame::Removed(_))) => {}
+            Some(Err(error)) => break Err(Failure::Daemon(error.to_string())),
+            None => break Err(Failure::Daemon("the list of accounts ended before it was whole".to_string())),
+        }
+    };
+    let _ = cancel.cancel().await;
+    outcome
 }
 
 /// The image digest of each template listed, by id.

@@ -10,7 +10,7 @@ use diverge_sdk::container_proxy::inside::register::request::Request;
 use diverge_sdk::container_proxy::inside::register::response::Response;
 use diverge_sdk::daemon::{key, reference};
 use diverge_sdk::shared::containers::request::Which;
-use diverge_sdk::shared::permission::{Grant, agents, agents_templates, tools};
+use diverge_sdk::shared::permission::{Grant, Reach, accounts, agents, agents_templates, roles, tools};
 use serde_json::{Value, json};
 
 use crate::arguments::Arguments;
@@ -35,16 +35,22 @@ pub fn own(registered: &Request) -> reference::Tool {
 
 /// What Messenger asks of the daemon:
 ///
-/// 1. `get` over itself, whose record lists the agents that have it.
+/// 1. `get` over itself, whose record lists the agents that have it,
+///    and is what an account's grants are tested against.
 /// 2. `list` over the templates of those agents, which carry their
 ///    images' digests.
 /// 3. `message` over those agents, to notify them of what they have
 ///    unread.
+/// 4. `list` over every role, whose grants and holders say which
+///    accounts may use Messenger, and over every account, which says
+///    which are administrators.
 fn permissions() -> Vec<Grant> {
     vec![
         Grant::Agents(agents::Permission::Over { actions: vec![agents::Over::Message], within: agents::Within::Attached }),
         Grant::Tools(tools::Permission::Over { actions: vec![tools::Over::Get], within: tools::Within::Itself }),
         Grant::AgentsTemplates(agents_templates::Permission::Over { actions: vec![agents_templates::Over::List], within: agents_templates::Within::Attached }),
+        Grant::Roles(roles::Permission::Over { actions: vec![roles::Over::List], within: Reach::Any }),
+        Grant::Accounts(accounts::Permission::Over { actions: vec![accounts::Over::List], within: Reach::Any }),
     ]
 }
 

@@ -25,7 +25,7 @@ pub struct State {
     pub store: Store,
     /// The daemon.
     pub daemon: Daemon,
-    /// When the agents were last synced.
+    /// When the users were last synced.
     pub sync: Sync,
     /// The agents being notified.
     pub notify: Notifier,
@@ -85,8 +85,8 @@ impl ServerHandler for Messenger {
                 Some(meta) if !attested(&context.meta.0) && attested(&meta.0) => meta,
                 _ => &context.meta,
             };
-            let agent = caller(meta)?;
-            let me = self.state.sync.me(&self.state, registered, &agent).await?;
+            let who = caller(meta)?;
+            let me = self.state.sync.me(&self.state, registered, &who).await?;
             tools::call(&request.name, Call { state: &self.state, me }, request.arguments.unwrap_or_default()).await
         }
         .await;

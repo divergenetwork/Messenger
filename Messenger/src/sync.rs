@@ -1,4 +1,6 @@
-//! The sync: the agents that have Messenger, into the store.
+//! The sync: Messenger's users, into the store. A user is an agent
+//! that has Messenger, or an account allowed to use it: see
+//! [`daemon::Users`](crate::daemon::Users).
 //!
 //! The rules:
 //!
@@ -7,36 +9,46 @@
 //!    Nothing is watched or held open in between.
 //! 2. **One at a time.** A call that finds a sync running waits for it.
 //! 3. **The one exception:** a caller with no id. The sync runs then,
-//!    whatever the interval; a caller still without an id after it is
-//!    [`Failure::Unlisted`], which cannot happen, since an agent that
-//!    calls has it.
-//! 4. **Every agent listed is kept**, a new one given a new id. Its
-//!    template's digest is the store's where it holds an agent of the
-//!    same template; the daemon is asked only for the rest, so a sync
-//!    that finds no new agent asks it for nothing but the list.
-//! 5. **Every agent not listed is removed**, with what goes with it
-//!    (see [`store`](crate::store)), and its views. Its id is never
-//!    given again. An empty list removes nothing.
+//!    whatever the interval, at most once per [`FORCED`] for each
+//!    caller; a caller still without an id after it is
+//!    [`Failure::Unlisted`].
+//! 4. **Every user read is kept**, a new one given a new id. A new
+//!    agent's template's digest is the store's where it holds an agent
+//!    of the same template; the daemon is asked only for the rest.
+//! 5. **A user not read is removed only when a second read, made at
+//!    once, does not find it either**, with what goes with it (see
+//!    [`store`](crate::store)), and its views. The daemon's three reads
+//!    are never one instant, and this keeps a change made between them
+//!    from removing a user who has not left. A second read that fails
+//!    removes no one. A removed user's id is never given again.
 //! 6. **A sync that fails** changes nothing, and the call goes on with
 //!    the store as it is.
 
-use std::collections::{BTreeSet, HashMap, HashSet};
+use std::collections::{BTreeSet, HashMap};
 use std::time::{Duration, Instant};
 
 use diverge_sdk::container_proxy::inside::register::request::Request;
+use diverge_sdk::shared::Identity;
 use sqlx::PgPool;
 
-use crate::caller::Agent;
+use crate::caller::{Agent, Who};
+use crate::daemon::Users;
 use crate::failure::Failure;
 use crate::messenger::State;
 
 /// The least time between two syncs: rule 1.
 pub const INTERVAL: Duration = Duration::from_secs(60);
 
-/// When the last sync began, behind rule 2's turn.
+/// The least time between two syncs one caller with no id forces:
+/// rule 3.
+pub const FORCED: Duration = Duration::from_secs(10);
+
+/// When the last sync began, behind rule 2's turn, and when each caller
+/// last forced one.
 #[derive(Default)]
 pub struct Sync {
     last: tokio::sync::Mutex<Option<Instant>>,
+    forced: std::sync::Mutex<HashMap<Who, Instant>>,
 }
 
 impl Sync {
@@ -53,52 +65,115 @@ impl Sync {
 
     /// The caller's id, the sync run first where it is due: rules 1
     /// to 3, and 6.
-    pub async fn me(&self, state: &State, registered: &Request, agent: &Agent) -> Result<i32, Failure> {
+    pub async fn me(&self, state: &State, registered: &Request, who: &Who) -> Result<i32, Failure> {
         self.maybe(state, registered).await;
-        if let Some(me) = id(state, agent).await? {
+        if let Some(me) = id(state, who).await? {
             return Ok(me);
         }
         // Rule 3.
         {
             let mut last = self.last.lock().await;
-            if let Some(me) = id(state, agent).await? {
+            if let Some(me) = id(state, who).await? {
                 return Ok(me);
+            }
+            if !self.may_force(who) {
+                return Err(Failure::Unlisted(who.clone()));
             }
             *last = Some(Instant::now());
             sync(state, registered).await?;
         }
-        id(state, agent).await?.ok_or(Failure::Unlisted)
+        id(state, who).await?.ok_or_else(|| Failure::Unlisted(who.clone()))
+    }
+
+    /// Whether the caller may force a sync now, which it then has:
+    /// rule 3's floor.
+    fn may_force(&self, who: &Who) -> bool {
+        let Ok(mut forced) = self.forced.lock() else { return false };
+        forced.retain(|_, at| at.elapsed() < FORCED);
+        if forced.contains_key(who) {
+            return false;
+        }
+        forced.insert(who.clone(), Instant::now());
+        true
     }
 }
 
-/// The agent's id, where the store has it.
-async fn id(state: &State, agent: &Agent) -> Result<Option<i32>, Failure> {
+/// The user's id, where the store has it.
+async fn id(state: &State, who: &Who) -> Result<Option<i32>, Failure> {
     let pool = state.store.pool(&state.client).await?;
-    Ok(sqlx::query_scalar("SELECT id FROM messenger.users WHERE kind = 'agent' AND template = $1 AND agent_index = $2").bind(&agent.template).bind(agent.index).fetch_optional(pool).await?)
+    Ok(match who {
+        Who::Agent(agent) => {
+            sqlx::query_scalar("SELECT id FROM messenger.users WHERE kind = 'agent' AND template = $1 AND agent_index = $2")
+                .bind(&agent.template)
+                .bind(agent.index)
+                .fetch_optional(pool)
+                .await?
+        }
+        Who::Account(identity) => {
+            sqlx::query_scalar("SELECT id FROM messenger.users WHERE kind = 'account' AND issuer = $1 AND subject = $2")
+                .bind(&identity.issuer)
+                .bind(&identity.subject)
+                .fetch_optional(pool)
+                .await?
+        }
+    })
+}
+
+/// A row of `messenger.users`, as [`stored`] reads it.
+type Row = (i32, String, Option<String>, Option<i64>, Option<String>, Option<String>);
+
+/// Every user the store holds, by id.
+async fn stored(pool: &PgPool) -> Result<Vec<(i32, Who)>, Failure> {
+    let rows: Vec<Row> = sqlx::query_as("SELECT id, kind, template, agent_index, issuer, subject FROM messenger.users").fetch_all(pool).await?;
+    rows.into_iter()
+        .map(|(id, kind, template, index, issuer, subject)| match (kind.as_str(), template, index, issuer, subject) {
+            ("agent", Some(template), Some(index), None, None) => Ok((id, Who::Agent(Agent { template, index }))),
+            ("account", None, None, Some(issuer), Some(subject)) => Ok((id, Who::Account(Identity { issuer, subject }))),
+            _ => Err(Failure::Store(format!("the user {id} is of no kind Messenger knows"))),
+        })
+        .collect()
+}
+
+/// The ids of the stored users the read did not find.
+fn missing(stored: &[(i32, Who)], read: &Users) -> BTreeSet<i32> {
+    stored
+        .iter()
+        .filter(|(_, who)| match who {
+            Who::Agent(agent) => !read.agents.contains(agent),
+            Who::Account(identity) => !read.accounts.contains(identity),
+        })
+        .map(|(id, _)| *id)
+        .collect()
+}
+
+/// Rule 5: those the first read did not find that the second did not
+/// find either; no one where the second failed.
+fn confirmed(first: BTreeSet<i32>, second: Option<BTreeSet<i32>>) -> BTreeSet<i32> {
+    match second {
+        Some(second) => first.intersection(&second).copied().collect(),
+        None => BTreeSet::new(),
+    }
+}
+
+/// The agents and the accounts read that the store does not hold.
+fn new(stored: &[(i32, Who)], read: &Users) -> (Vec<Agent>, Vec<Identity>) {
+    let held: BTreeSet<&Who> = stored.iter().map(|(_, who)| who).collect();
+    let agents = read.agents.iter().filter(|agent| !held.contains(&Who::Agent((*agent).clone()))).cloned().collect();
+    let accounts = read.accounts.iter().filter(|identity| !held.contains(&Who::Account((*identity).clone()))).cloned().collect();
+    (agents, accounts)
 }
 
 /// The digest of each new agent's template: the store's, where it
 /// holds an agent of that template, and the daemon's for the rest.
 /// The digest is information, not identity: an agent is its template
 /// and index. A new agent whose template has no digest is left out.
-async fn digests(state: &State, pool: &PgPool, attached: Vec<Agent>) -> Result<Vec<(Agent, String)>, Failure> {
-    let templates: Vec<&str> = attached.iter().map(|agent| agent.template.as_str()).collect();
-    let indices: Vec<i64> = attached.iter().map(|agent| agent.index).collect();
-    let known: HashSet<(String, i64)> = sqlx::query_as(
-        "SELECT a.template, a.agent_index FROM messenger.users a JOIN UNNEST($1::text[], $2::bigint[]) AS l (template, agent_index) USING (template, agent_index) WHERE a.kind = 'agent'",
-    )
-    .bind(&templates)
-    .bind(&indices)
-    .fetch_all(pool)
-    .await?
-    .into_iter()
-    .collect();
-    let new: Vec<Agent> = attached.into_iter().filter(|agent| !known.contains(&(agent.template.clone(), agent.index))).collect();
+async fn digests(state: &State, pool: &PgPool, new: Vec<Agent>) -> Result<Vec<(Agent, String)>, Failure> {
     if new.is_empty() {
         return Ok(Vec::new());
     }
     let wanted: Vec<&str> = new.iter().map(|agent| agent.template.as_str()).collect::<BTreeSet<_>>().into_iter().collect();
-    let mut digests: HashMap<String, String> = sqlx::query_as("SELECT DISTINCT ON (template) template, digest FROM messenger.users WHERE kind = 'agent' AND template = ANY($1)").bind(&wanted).fetch_all(pool).await?.into_iter().collect();
+    let mut digests: HashMap<String, String> =
+        sqlx::query_as("SELECT DISTINCT ON (template) template, digest FROM messenger.users WHERE kind = 'agent' AND template = ANY($1)").bind(&wanted).fetch_all(pool).await?.into_iter().collect();
     let missing: BTreeSet<String> = wanted.iter().filter(|template| !digests.contains_key(**template)).map(|template| template.to_string()).collect();
     digests.extend(state.daemon.digests(&state.client, missing).await?);
     Ok(new
@@ -113,26 +188,41 @@ async fn digests(state: &State, pool: &PgPool, attached: Vec<Agent>) -> Result<V
         .collect())
 }
 
-/// Rules 4 and 5, in one transaction.
+/// Rules 4 and 5, the store written in one transaction.
 async fn sync(state: &State, registered: &Request) -> Result<(), Failure> {
-    let attached = state.daemon.attached(&state.client, registered).await?;
+    let read = state.daemon.users(&state.client, registered).await?;
     let pool = state.store.pool(&state.client).await?;
-    let listed_templates: Vec<String> = attached.iter().map(|agent| agent.template.clone()).collect();
-    let listed_indices: Vec<i64> = attached.iter().map(|agent| agent.index).collect();
-    let listed = !attached.is_empty();
-    let new = digests(state, pool, attached).await?;
-    let templates: Vec<&str> = new.iter().map(|(agent, _)| agent.template.as_str()).collect();
-    let indices: Vec<i64> = new.iter().map(|(agent, _)| agent.index).collect();
-    let digests: Vec<&str> = new.iter().map(|(_, digest)| digest.as_str()).collect();
+    let stored = stored(pool).await?;
+    // Rule 5.
+    let mut removed = missing(&stored, &read);
+    if !removed.is_empty() {
+        let second = match state.daemon.users(&state.client, registered).await {
+            Ok(again) => Some(missing(&stored, &again)),
+            Err(failure) => {
+                eprintln!("the second read failed, and no one is removed this time: {failure}");
+                None
+            }
+        };
+        removed = confirmed(removed, second);
+    }
+    // Rule 4.
+    let (agents, accounts) = new(&stored, &read);
+    let agents = digests(state, pool, agents).await?;
+    let templates: Vec<&str> = agents.iter().map(|(agent, _)| agent.template.as_str()).collect();
+    let indices: Vec<i64> = agents.iter().map(|(agent, _)| agent.index).collect();
+    let digests: Vec<&str> = agents.iter().map(|(_, digest)| digest.as_str()).collect();
+    let issuers: Vec<&str> = accounts.iter().map(|identity| identity.issuer.as_str()).collect();
+    let subjects: Vec<&str> = accounts.iter().map(|identity| identity.subject.as_str()).collect();
+    let removed: Vec<i32> = removed.into_iter().collect();
     let mut transaction = pool.begin().await?;
-    // Rule 4. Only the new are inserted, so that no sync draws an id
-    // for an agent that has one: an id drawn is never given again. A
-    // template's digest never changes, since its id is its hash.
-    if !new.is_empty() {
+    // Only the new are inserted, so that no sync draws an id for a user
+    // that has one: an id drawn is never given again. A template's
+    // digest never changes, since its id is its hash.
+    if !agents.is_empty() {
         sqlx::query(
             "INSERT INTO messenger.users (kind, template, agent_index, digest) \
              SELECT 'agent', l.template, l.agent_index, l.digest FROM UNNEST($1::text[], $2::bigint[], $3::text[]) AS l (template, agent_index, digest) \
-             WHERE NOT EXISTS (SELECT 1 FROM messenger.users a WHERE a.kind = 'agent' AND a.template = l.template AND a.agent_index = l.agent_index) \
+             WHERE NOT EXISTS (SELECT 1 FROM messenger.users u WHERE u.kind = 'agent' AND u.template = l.template AND u.agent_index = l.agent_index) \
              ON CONFLICT (template, agent_index) WHERE kind = 'agent' DO NOTHING",
         )
         .bind(&templates)
@@ -141,21 +231,85 @@ async fn sync(state: &State, registered: &Request) -> Result<(), Failure> {
         .execute(&mut *transaction)
         .await?;
     }
-    // Rule 5.
-    if listed {
-        let removed: Vec<i32> = sqlx::query_scalar(
-            "DELETE FROM messenger.users a \
-             WHERE a.kind = 'agent' AND NOT EXISTS (SELECT 1 FROM UNNEST($1::text[], $2::bigint[]) AS l (template, agent_index) WHERE l.template = a.template AND l.agent_index = a.agent_index) \
-             RETURNING a.id",
+    if !accounts.is_empty() {
+        sqlx::query(
+            "INSERT INTO messenger.users (kind, issuer, subject) \
+             SELECT 'account', l.issuer, l.subject FROM UNNEST($1::text[], $2::text[]) AS l (issuer, subject) \
+             WHERE NOT EXISTS (SELECT 1 FROM messenger.users u WHERE u.kind = 'account' AND u.issuer = l.issuer AND u.subject = l.subject) \
+             ON CONFLICT (issuer, subject) WHERE kind = 'account' DO NOTHING",
         )
-        .bind(&listed_templates)
-        .bind(&listed_indices)
-        .fetch_all(&mut *transaction)
+        .bind(&issuers)
+        .bind(&subjects)
+        .execute(&mut *transaction)
         .await?;
+    }
+    if !removed.is_empty() {
+        let removed: Vec<i32> = sqlx::query_scalar("DELETE FROM messenger.users WHERE id = ANY($1) RETURNING id").bind(&removed).fetch_all(&mut *transaction).await?;
         for id in removed {
             sqlx::raw_sql(sqlx::AssertSqlSafe(format!("DROP SCHEMA IF EXISTS u{id} CASCADE"))).execute(&mut *transaction).await?;
         }
     }
     transaction.commit().await?;
     Ok(())
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    fn agent(index: i64) -> Agent {
+        Agent { template: "t".to_string(), index }
+    }
+
+    fn account(subject: &str) -> Identity {
+        Identity { issuer: "https://identity.diverge.network".to_string(), subject: subject.to_string() }
+    }
+
+    fn read(agents: &[i64], accounts: &[&str]) -> Users {
+        Users { agents: agents.iter().map(|index| agent(*index)).collect(), accounts: accounts.iter().map(|subject| account(subject)).collect() }
+    }
+
+    fn stored() -> Vec<(i32, Who)> {
+        vec![(1, Who::Agent(agent(0))), (2, Who::Agent(agent(1))), (3, Who::Account(account("ronald.a"))), (4, Who::Account(account("ronald.b")))]
+    }
+
+    #[test]
+    fn the_new_are_those_the_store_lacks() {
+        let (agents, accounts) = new(&stored(), &read(&[0, 1, 2], &["ronald.a", "ronald.c"]));
+        assert_eq!(agents, vec![agent(2)]);
+        assert_eq!(accounts, vec![account("ronald.c")]);
+    }
+
+    #[test]
+    fn the_missing_are_those_not_read_of_either_kind() {
+        assert_eq!(missing(&stored(), &read(&[0], &["ronald.b"])), BTreeSet::from([2, 3]));
+        assert_eq!(missing(&stored(), &read(&[0, 1], &["ronald.a", "ronald.b"])), BTreeSet::new());
+    }
+
+    #[test]
+    fn an_empty_read_misses_everyone() {
+        assert_eq!(missing(&stored(), &read(&[], &[])), BTreeSet::from([1, 2, 3, 4]));
+    }
+
+    #[test]
+    fn removed_only_when_the_second_read_agrees() {
+        let first = missing(&stored(), &read(&[0], &["ronald.b"]));
+        let second = missing(&stored(), &read(&[0, 1], &["ronald.b"]));
+        assert_eq!(confirmed(first, Some(second)), BTreeSet::from([3]));
+    }
+
+    #[test]
+    fn a_failed_second_read_removes_no_one() {
+        assert_eq!(confirmed(BTreeSet::from([1, 2]), None), BTreeSet::new());
+    }
+
+    #[test]
+    fn a_caller_forces_a_sync_at_most_once_per_floor() {
+        let sync = Sync::default();
+        let a = Who::Account(account("ronald.a"));
+        let b = Who::Account(account("ronald.b"));
+        assert!(sync.may_force(&a));
+        assert!(!sync.may_force(&a));
+        assert!(sync.may_force(&b));
+    }
 }
