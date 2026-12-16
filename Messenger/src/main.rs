@@ -14,6 +14,7 @@
 mod arguments;
 mod caller;
 mod daemon;
+mod eligible;
 mod failure;
 mod messenger;
 mod notify;
