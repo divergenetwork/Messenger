@@ -3,11 +3,11 @@
 use std::sync::Arc;
 
 use diverge_sdk::container_proxy::inside::Client;
-use rmcp::model::{CallToolRequestParams, CallToolResponse, CallToolResult, ContentBlock, Implementation, ListToolsResult, MetaObject, PaginatedRequestParams, ServerCapabilities, ServerConfig};
+use rmcp::model::{CallToolRequestParams, CallToolResponse, CallToolResult, ContentBlock, Implementation, JsonObject, ListToolsResult, MetaObject, PaginatedRequestParams, ServerCapabilities, ServerConfig};
 use rmcp::service::RequestContext;
 use rmcp::{ErrorData, RoleServer, ServerHandler};
 
-use crate::caller::caller;
+use crate::caller::{Who, caller};
 use crate::daemon::Daemon;
 use crate::failure::Failure;
 use crate::notify::Notifier;
@@ -77,7 +77,6 @@ impl ServerHandler for Messenger {
             return Err(ErrorData::invalid_params(format!("Messenger has no tool named {}", request.name), None));
         }
         let outcome = async {
-            let registered = register::registered().ok_or(Failure::Unregistered)?;
             // rmcp moves a request's `_meta` into the context; the
             // params' own is read only when the context holds none.
             let attested = |meta: &MetaObject| meta.0.contains_key(diverge_sdk::shared::mcp::KEY);
@@ -86,8 +85,7 @@ impl ServerHandler for Messenger {
                 _ => &context.meta,
             };
             let who = caller(meta)?;
-            let me = self.state.sync.me(&self.state, registered, &who).await?;
-            tools::call(&request.name, Call { state: &self.state, me }, request.arguments.unwrap_or_default()).await
+            serve(&self.state, &who, &request.name, request.arguments.unwrap_or_default()).await
         }
         .await;
         Ok(CallToolResponse::from(match outcome {
@@ -95,4 +93,13 @@ impl ServerHandler for Messenger {
             Err(failure) => CallToolResult::error(vec![ContentBlock::text(failure.to_string())]),
         }))
     }
+}
+
+/// One tool, for a caller already known: the registration, the sync if
+/// it is due, the caller's id, then the tool. The MCP server and the
+/// frontend both call it, so both are held to the same rules.
+pub async fn serve(state: &Arc<State>, who: &Who, name: &str, arguments: JsonObject) -> Result<CallToolResult, Failure> {
+    let registered = register::registered().ok_or(Failure::Unregistered)?;
+    let me = state.sync.me(state, registered, who).await?;
+    tools::call(name, Call { state, me }, arguments).await
 }
