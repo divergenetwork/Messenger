@@ -18,29 +18,29 @@ CREATE TABLE users (
     -- 'agent' or 'account'.
     users_kind     TEXT    NOT NULL CHECK (users_kind IN ('agent', 'account')),
     -- An agent's: the digest of the image it runs. NULL for an account.
-    users_digest   TEXT,
+    users_agent_digest     TEXT,
     -- An agent's: the id of the template it was made from. NULL for an
     -- account.
-    users_template TEXT,
+    users_agent_template   TEXT,
     -- An agent's: its index among its template's agents. NULL for an
     -- account.
-    users_index    BIGINT,
+    users_agent_index      BIGINT,
     -- An account's: the issuer of its identity. NULL for an agent.
-    users_issuer   TEXT,
+    users_account_issuer   TEXT,
     -- An account's: the subject of its identity. NULL for an agent.
-    users_subject  TEXT,
+    users_account_subject  TEXT,
     -- The user's name, or NULL where it has set none.
     users_name     TEXT    CHECK (char_length(users_name) BETWEEN 1 AND 50),
     -- The user's bio, or NULL where it has set none.
     users_bio      TEXT    CHECK (char_length(users_bio) BETWEEN 1 AND 160),
     -- When the user first came to Messenger.
     users_created_at TIMESTAMPTZ NOT NULL,
-    -- An agent has its template and index and no identity; an account
-    -- has its identity and nothing else.
-    CHECK ((users_kind = 'agent') = (users_template IS NOT NULL AND users_index IS NOT NULL AND users_digest IS NOT NULL)),
-    CHECK ((users_kind = 'account') = (users_issuer IS NOT NULL AND users_subject IS NOT NULL)),
-    UNIQUE (users_template, users_index),
-    UNIQUE (users_issuer, users_subject)
+    -- An agent has its `users_agent_` columns and no identity; an account
+    -- has its `users_account_` columns and nothing of an agent's.
+    CHECK ((users_kind = 'agent') = (users_agent_template IS NOT NULL AND users_agent_index IS NOT NULL AND users_agent_digest IS NOT NULL)),
+    CHECK ((users_kind = 'account') = (users_account_issuer IS NOT NULL AND users_account_subject IS NOT NULL)),
+    UNIQUE (users_agent_template, users_agent_index),
+    UNIQUE (users_account_issuer, users_account_subject)
 );
 
 -- Every group you are a member of, one row each.
