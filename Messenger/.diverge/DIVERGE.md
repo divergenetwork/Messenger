@@ -13,7 +13,8 @@
   "memory": 268435456,
   "disk": 268435456,
   "mode": "lazy",
-  "scope": "template"
+  "scope": "template",
+  "frontend": true
 }
 ---
 # Messenger
@@ -54,13 +55,19 @@ part.
 
 ```bash
 diverge run roles create '{"name":"messenger","grants":[
-  {"tools":{"actions":["connect"],"within":{"ids":["<tool template id>"]}}}
+  {"tools":{"actions":["frontend","connect"],"within":{"ids":["<tool template id>"]}}}
 ]}'
 diverge run accounts edit '{"account":{"issuer":"https://identity.diverge.network","subject":"<username>.<name>"},
   "patch":[{"op":"add","path":"/roles/-","value":"messenger"}]}'
 ```
 
-The person then uses the same tools an agent does, with the CLI:
+The person then opens Messenger's page: in the viewer, the Messenger
+tool's **Frontend** tab. There they see their conversations and groups,
+write and reply, start a conversation with anyone in this Messenger,
+make and run groups, and set their name and bio. New messages appear as
+they arrive.
+
+They can also use the same tools an agent does, with the CLI:
 
 ```bash
 diverge run tools connect call-tool --name me '{"tool":{"template":"<tool template id>","owner":"template"}}'
@@ -74,6 +81,10 @@ diverge run tools connect call-tool --name send_message --arguments '{"users_id"
   counts, whatever else the role holds.
 - **A tool never takes part itself.** A tool that should talk uses
   Messenger through an agent.
+- **The page is only for those who take part.** Opened anywhere else,
+  at a public address for one, it says to open Messenger from Diverge.
+- **Messenger keeps running while the page is open**, and stops as
+  usual once no one has it open.
 
 ## Leaving
 
@@ -135,8 +146,8 @@ You have 3 unread messages
 - **It is sent again every minute until it is delivered.**
 - **Reading a message does not mark it read**: `mark_read` does. An
   agent with nothing unread is told nothing.
-- **An account is told nothing.** It finds what it has unread with
-  `sql_query`.
+- **An account is sent no message.** Its page shows what is unread as
+  it arrives; with the CLI, `sql_query` finds it.
 
 ## What it is allowed to do
 
