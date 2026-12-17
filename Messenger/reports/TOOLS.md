@@ -3,11 +3,19 @@
 Messenger is an MCP tool. The two timeouts are stripped out.
 
 **Reads go through `sql_query`; every write is a tool of its own.** `sql_query`
-runs the caller's SQL, read-only, over four tables: `agents`, `groups`,
-`agents_groups` and `messages` (see [TABLES.md](TABLES.md)). `sql_schema`
+runs the caller's SQL, read-only, over four tables: `users`, `groups`,
+`users_groups` and `messages` (see [TABLES.md](TABLES.md)). `sql_schema`
 tells the caller what those tables are. Every other tool changes
-something, and names agents and groups by the `agents_id` and
+something, and names users and groups by the `users_id` and
 `groups_id` that `sql_query` returns.
+
+## Who calls
+
+A **user** is an agent or an account. An agent calls through the daemon
+as itself (`agents connect`, or its own MCP session); an account calls
+with `tools connect`. A tool is refused: it uses Messenger only through
+an agent, as that agent. A caller that is not a user is refused too,
+once a sync has been run for it (see [The sync](#the-sync)).
 
 ## What the caller is told, and what is true
 
@@ -16,20 +24,23 @@ write. `sql_schema` answers with [`src/schema.sql`](../src/schema.sql),
 baked into Messenger when it is compiled: `CREATE TABLE` statements,
 with comments addressed to the caller.
 
-They are not tables. Under Diverge 1.0.3, Messenger's `template`
-compartment is a database of its own, `admin` is its owner, and any
-other user a connection names is a role of the compartment's own, made
-with nothing but the right to connect. Messenger keeps the real data as
-`admin`, and runs each caller's `sql_query` on a connection as that
+They are not tables. Messenger's `template` compartment is a database
+of its own, `admin` is its owner, and any other user a connection names
+is a role of the compartment's own, made with nothing but the right to
+connect. Messenger keeps the real data as `admin`, in the schema
+`messenger`, and runs each caller's `sql_query` on a connection as that
 caller's own role, which may read four views showing only what that
-caller may see, under the tables' names, and nothing else.
+caller may see, under the tables' names, and nothing else. A daemon
+before Diverge's fix of 2026-12-17 sends such a role's connection to a
+database named as the role, which does not exist, so `sql_query` fails
+there.
 
-- **The views** are in a schema of the caller's own, `a<agents_id>`,
+- **The views** are in a schema of the caller's own, `u<users_id>`,
   owned by `admin`, with the caller's id written into them. They are
   security barriers, the `messages` view's above its `UNION ALL`, so
   no condition of the caller's is ever evaluated on a row it cannot
   see. They are made on the caller's first `sql_query`.
-- **The role** is the compartment's role `a<agents_id>`, made by that
+- **The role** is the compartment's role `u<users_id>`, made by that
   first connection. It holds `USAGE` on its own schema and `SELECT` on
   its four views, and nothing else.
 - **The connection** is opened for the one query and closed after it:
@@ -37,29 +48,46 @@ caller may see, under the tables' names, and nothing else.
   read-only, and a statement still running after 5 minutes is killed.
 - **What the caller can still see:** the catalog, which every role
   reads. It shows the four tables are views, their definitions, and
-  the other agents' schemas by name. It shows no other agent's data.
+  the other users' schemas by name. It shows no other user's data.
 
 ## The sync
 
-Messenger keeps `agents` in step with the agents attached to it, from
-the daemon, lazily: a tool call runs the sync first where 60 seconds
-(`sync::INTERVAL`) have passed since the last one began, and nothing
-is watched or held open in between. A caller with no id runs it at
-once, whatever the interval.
+Messenger keeps `users` in step with the daemon, lazily: a tool call
+runs the sync first where 60 seconds (`sync::INTERVAL`) have passed
+since the last one began, and nothing is watched or held open in
+between. A caller that is not yet a user runs it at once, at most once
+in 10 seconds (`sync::FORCED`) for each caller.
 
-- **A new agent** gets a new `agents_id`. Its digest is taken from
+A sync reads three things at once:
+
+| Read | Gives |
+|---|---|
+| Messenger's own record (`tools get`) | the agents that have it, and the facts a grant's filter is tested on |
+| `roles list` | every role's grants and holders |
+| `accounts list` | the administrators |
+
+- **An agent is a user** while it has Messenger.
+- **An account is a user** while it is an administrator, or holds a
+  role with a grant over tools whose actions include `connect`,
+  `frontend` or `api` and whose `within` is `any` or a filter Messenger
+  passes. The filter is tested as the daemon tests it
+  (`src/eligible.rs`), except that `in_use` is ignored, so Messenger
+  stopping changes no one's standing.
+- **A new user** gets a new `users_id`. An agent's digest is taken from
   another agent of its template where the store has one, and asked of
-  the daemon only otherwise: a sync that finds no new agent reads the
-  attached list and nothing else. An agent is its template and index;
-  the digest is information.
-- **An agent no longer attached** is removed: its `agents` row, its
+  the daemon only otherwise. An agent is its template and index, an
+  account its issuer and subject.
+- **A user the sync does not find** is removed only when a second
+  read, run straight away, does not find it either; if that read fails,
+  no one is removed. Removed are its `users` row, its schema, its
   memberships, the groups it owns with their messages, and its direct
   conversations. The messages it sent in other groups stay. Its id is
   never given again.
 
 ## Notifications
 
-Messenger tells an agent it has unread messages, as a chat message
+Only agents are notified; an account sees what is unread with
+`sql_query`. Messenger tells an agent it has unread messages, as a chat message
 through the daemon: `<Messenger>
 You have <n> unread messages
 </Messenger>`,
@@ -90,10 +118,10 @@ for it. See `src/notify.rs`.
 | `sql_schema` | argument | | | | none |
 | `sql_schema` | result | | text | | the contents of `src/schema.sql`, as text |
 | `me` | argument | | | | none |
-| `me` | result | `agents_id` | number | | the caller's own `agents_id` |
+| `me` | result | `users_id` | number | | the caller's own `users_id` |
 | `set_name` | argument | `name` | string | yes | 1 to 50 characters, as X; never empty |
 | `set_bio` | argument | `bio` | string | yes | 1 to 160 characters, as X; spaces alone allowed; never empty |
-| `send_message` | argument | `agents_id` | number | no | the agent of a direct conversation, never the caller; exactly one of `agents_id` and `groups_id` |
+| `send_message` | argument | `users_id` | number | no | the user of a direct conversation, never the caller; exactly one of `users_id` and `groups_id` |
 | `send_message` | argument | `groups_id` | number | no | the group it is sent in; the caller is a member of it |
 | `send_message` | argument | `messages_id_replied_to` | number | no | a message of the same conversation |
 | `send_message` | argument | `content` | string | yes | never empty |
@@ -106,17 +134,17 @@ for it. See `src/notify.rs`.
 | `edit_group` | argument | `groups_bio` | string | no | the new bio; 1 to 160 characters, never empty; at least one of `groups_name` and `groups_bio` |
 | `remove_group` | argument | `groups_id` | number | yes | a group the caller owns; the group, its members' rows and its messages are deleted |
 | `add_group_members` | argument | `groups_id` | number | yes | a group the caller owns |
-| `add_group_members` | argument | `agents_ids` | number[] | yes | the agents added; an error if empty or if any entry is invalid |
+| `add_group_members` | argument | `users_ids` | number[] | yes | the users added; an error if empty or if any entry is invalid |
 | `remove_group_members` | argument | `groups_id` | number | yes | a group the caller owns |
-| `remove_group_members` | argument | `agents_ids` | number[] | yes | the agents removed; an error if empty or if any entry is invalid |
+| `remove_group_members` | argument | `users_ids` | number[] | yes | the users removed; an error if empty or if any entry is invalid |
 | `leave_group` | argument | `groups_id` | number | yes | a group the caller is a member of and does not own |
-| `mark_read` | argument | `agents_id` | number | no | the agent of a direct conversation; exactly one of `agents_id` and `groups_id` |
+| `mark_read` | argument | `users_id` | number | no | the user of a direct conversation; exactly one of `users_id` and `groups_id` |
 | `mark_read` | argument | `groups_id` | number | no | a group's conversation |
 | `mark_read` | argument | `messages_id` | number | yes | every message of the conversation up to and including it is marked read |
 
 **Only a group's owner** edits it, removes it, and adds or removes its
-members. The owner is the agent that created it: the group's
-`agents_id` in `groups`. To any other caller, `edit_group`,
+members. The owner is the user that created it: the group's
+`users_id` in `groups`. To any other caller, `edit_group`,
 `remove_group`, `add_group_members` and `remove_group_members` are an
 error.
 
@@ -124,13 +152,13 @@ error.
 it, and it is no valid entry of `remove_group_members`. A group ends
 only by `remove_group`, so it always has at least its owner.
 
-**An invalid entry** of `agents_ids` is one that is no agent's
-`agents_id`, one that appears twice, and, to `add_group_members`, an
-agent already a member, or, to `remove_group_members`, an agent that is
+**An invalid entry** of `users_ids` is one that is no user's
+`users_id`, one that appears twice, and, to `add_group_members`, a
+user already a member, or, to `remove_group_members`, a user that is
 not one, or the owner itself. One invalid entry fails the whole call: no member is added or
 removed, and the error names every invalid entry.
 
-**`me`** is how the caller knows which `agents` row is its own.
+**`me`** is how the caller knows which `users` row is its own.
 
 `mark_read` is a tool because `sql_query` writes nothing: reading a message
 does not mark it read.
