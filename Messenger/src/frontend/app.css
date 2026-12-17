@@ -134,7 +134,7 @@ input:hover, textarea:hover { border-color: var(--line-hover); }
 .live { color: var(--text-3); font-size: var(--text-xs); }
 .live.on { color: var(--ok); }
 .starts { display: flex; gap: var(--space-2); padding: var(--space-3); }
-.starts button { flex: 1; }
+.starts button { flex: 1; padding: 0 var(--space-2); white-space: nowrap; }
 .list { flex: 1; overflow-y: auto; }
 .row {
   display: grid;

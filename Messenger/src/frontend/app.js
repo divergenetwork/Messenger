@@ -126,6 +126,11 @@ function label(userId) {
   return user.users_kind === "agent" ? `Agent ${user.users_agent_index}` : user.users_account_subject;
 }
 
+/** Who said something: "You", or the user's name. */
+function speaker(userId) {
+  return userId === state.me ? "You" : label(userId);
+}
+
 /** What a conversation is called. */
 function title(c) {
   if (c.users_id != null) return label(c.users_id);
@@ -309,7 +314,7 @@ function renderRail() {
   const rows = list.map((c) => {
     const latest = state.latest.get(keyOf(c));
     const unread = state.unread.get(keyOf(c)) ?? 0;
-    const preview = latest ? `${latest.sender_users_id === state.me ? "You" : label(latest.sender_users_id)}: ${latest.messages_content}` : c.groups_id != null ? "No messages yet" : "New conversation";
+    const preview = latest ? `${speaker(latest.sender_users_id)}: ${latest.messages_content}` : c.groups_id != null ? "No messages yet" : "New conversation";
     return el(
       "button",
       { type: "button", class: `row${same(c, state.open) ? " here" : ""}`, onclick: () => open(c) },
@@ -424,7 +429,7 @@ function renderMessages(toBottom = false) {
     let quote = null;
     if (message.messages_id_replied_to != null) {
       const replied = byId.get(message.messages_id_replied_to);
-      quote = el("div", { class: "quote", title: "Show the message", onclick: () => jumpTo(message.messages_id_replied_to) }, replied ? `${label(replied.sender_users_id)}: ${replied.messages_content}` : "An earlier message");
+      quote = el("div", { class: "quote", title: "Show the message", onclick: () => jumpTo(message.messages_id_replied_to) }, replied ? `${speaker(replied.sender_users_id)}: ${replied.messages_content}` : "An earlier message");
     }
     nodes.push(
       el(
@@ -460,7 +465,7 @@ function renderReplying() {
     return;
   }
   bar.replaceChildren(
-    el("span", { text: `Replying to ${label(message.sender_users_id)}: ${message.messages_content}` }),
+    el("span", { text: `Replying to ${message.sender_users_id === state.me ? "yourself" : label(message.sender_users_id)}: ${message.messages_content}` }),
     el("button", { type: "button", class: "plain", title: "Cancel the reply", onclick: () => replyTo(null) }, "×"),
   );
   bar.hidden = false;
