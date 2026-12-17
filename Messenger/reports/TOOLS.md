@@ -43,9 +43,16 @@ there.
 - **The role** is the compartment's role `u<users_id>`, made by that
   first connection. It holds `USAGE` on its own schema and `SELECT` on
   its four views, and nothing else.
-- **The connection** is opened for the one query and closed after it:
+- **The connections** are the caller's own, at most 4, kept open and
+  each closed after 5 minutes unused (`src/readers.rs`): making one
+  crosses the proxy, the provider and the daemon, a round trip each
+  that may cross the internet. Each is set as it is made:
   `search_path` is the caller's schema, every transaction is
   read-only, and a statement still running after 5 minutes is killed.
+  The caller's SQL runs inside a `SELECT`, so it cannot change them.
+  Whose views are current, and each caller's `users_id`, are
+  remembered for the container's life, and forgotten when the user is
+  removed.
 - **What the caller can still see:** the catalog, which every role
   reads. It shows the four tables are views, their definitions, and
   the other users' schemas by name. It shows no other user's data.
@@ -53,10 +60,12 @@ there.
 ## The sync
 
 Messenger keeps `users` in step with the daemon, lazily: a tool call
-runs the sync first where 60 seconds (`sync::INTERVAL`) have passed
-since the last one began, and nothing is watched or held open in
-between. A caller that is not yet a user runs it at once, at most once
-in 10 seconds (`sync::FORCED`) for each caller.
+starts the sync beside it, without waiting for it, where 60 seconds
+(`sync::INTERVAL`) have passed since the last one began, and nothing
+is watched or held open in between. A caller that is not yet a user
+waits: the sync runs for it at once, at most once in 10 seconds
+(`sync::FORCED`) for each caller. The notifications wait for a sync
+that is due, so that an agent that has left is owed nothing.
 
 A sync reads three things at once:
 
