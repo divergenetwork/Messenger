@@ -3,6 +3,7 @@
 use std::fmt;
 
 use diverge_sdk::shared::Identity;
+use axum::http::HeaderMap;
 use diverge_sdk::shared::mcp::attestation::{self, Caller};
 use rmcp::model::MetaObject;
 
@@ -44,6 +45,16 @@ pub fn caller(meta: &MetaObject) -> Result<Who, Failure> {
     who(attestation::request(meta).map_err(|error| Failure::Caller(error.to_string()))?)
 }
 
+/// The caller of a frontend request, from its `diverge.network` header:
+/// the daemon sets it on every request, in place of any the browser
+/// sent, so it is never what the page says of itself. A request with
+/// none, or with one that is not a caller, is refused.
+pub fn from_headers(headers: &HeaderMap) -> Result<Who, Failure> {
+    let value = headers.get(diverge_sdk::shared::mcp::KEY).ok_or_else(|| Failure::Caller("the request has no caller: open Messenger from Diverge".to_string()))?;
+    let value = value.to_str().map_err(|error| Failure::Caller(format!("the caller could not be read: {error}")))?;
+    who(serde_json::from_str(value).map_err(|error| Failure::Caller(format!("the caller could not be read: {error}")))?)
+}
+
 /// The user an attested caller is.
 fn who(caller: Caller) -> Result<Who, Failure> {
     match caller {
@@ -73,5 +84,26 @@ mod tests {
     #[test]
     fn the_public_is_refused() {
         assert!(matches!(attested(json!({"kind": "public", "scope": "00000000-0000-4000-8000-000000000000"})), Err(Failure::Caller(_))));
+    }
+
+    fn headed(value: Option<&str>) -> Result<Who, Failure> {
+        let mut headers = HeaderMap::new();
+        if let Some(value) = value {
+            headers.insert(diverge_sdk::shared::mcp::KEY, value.parse().expect("a header value"));
+        }
+        from_headers(&headers)
+    }
+
+    #[test]
+    fn a_frontend_caller_is_read_from_its_header() {
+        let who = headed(Some(r#"{"kind":"client","identity":{"issuer":"https://identity.diverge.network","subject":"ronald.admin"},"scope":"00000000-0000-4000-8000-000000000000"}"#));
+        assert_eq!(who.ok(), Some(Who::Account(Identity { issuer: "https://identity.diverge.network".to_string(), subject: "ronald.admin".to_string() })));
+    }
+
+    #[test]
+    fn a_frontend_request_with_no_caller_or_another_is_refused() {
+        assert!(matches!(headed(None), Err(Failure::Caller(_))));
+        assert!(matches!(headed(Some("ronald.admin")), Err(Failure::Caller(_))));
+        assert!(matches!(headed(Some(r#"{"kind":"public","scope":"00000000-0000-4000-8000-000000000000"}"#)), Err(Failure::Caller(_))));
     }
 }
