@@ -51,6 +51,13 @@ GROUP BY 1, 2, 3;
 Every change, from sending a message to creating a group, is a tool of
 its own.
 
+## A page for people
+
+A person opens Messenger in the Diverge viewer, in the tool's Frontend
+tab: every conversation, live as messages arrive, in the person's own
+theme. The page is static and says nothing of who is looking. Diverge
+tells Messenger who is asking, on every request.
+
 ## In this repository
 
 | folder | what it is |
