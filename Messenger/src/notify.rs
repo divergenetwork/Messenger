@@ -103,7 +103,7 @@ async fn work(state: Arc<State>, agent: i32) {
         // An agent that has left is removed by the sync, and so owed
         // nothing.
         if let Some(registered) = register::registered() {
-            state.sync.maybe(&state, registered).await;
+            state.sync.maybe_waited(&state, registered).await;
         }
         looking(&state, agent);
         let pending = match state.store.pool(&state.client).await {

@@ -4,14 +4,17 @@
 //!
 //! The rules:
 //!
-//! 1. **At most once per [`INTERVAL`].** Every tool call runs the sync
-//!    first where the interval has elapsed since the last one began.
-//!    Nothing is watched or held open in between.
-//! 2. **One at a time.** A call that finds a sync running waits for it.
-//! 3. **The one exception:** a caller with no id. The sync runs then,
-//!    whatever the interval, at most once per [`FORCED`] for each
-//!    caller; a caller still without an id after it is
-//!    [`Failure::Unlisted`].
+//! 1. **At most once per [`INTERVAL`], beside the call.** A tool call
+//!    starts the sync where the interval has elapsed since the last one
+//!    began, and goes on without waiting for it. Nothing is watched or
+//!    held open in between.
+//! 2. **One at a time.**
+//! 3. **The one exception:** a caller with no id. It waits for a sync
+//!    under way, and the sync then runs for it, whatever the interval,
+//!    at most once per [`FORCED`] for each caller; a caller still
+//!    without an id after it is [`Failure::Unlisted`].
+//! 7. **A caller's id is remembered** once found, and forgotten when the
+//!    user is removed: an id is never given to another.
 //! 4. **Every user read is kept**, a new one given a new id. A new
 //!    agent's template's digest is the store's where it holds an agent
 //!    of the same template; the daemon is asked only for the rest.
@@ -25,6 +28,7 @@
 //!    the store as it is.
 
 use std::collections::{BTreeSet, HashMap};
+use std::sync::Arc;
 use std::time::{Duration, Instant};
 
 use diverge_sdk::container_proxy::inside::register::request::Request;
@@ -44,46 +48,100 @@ pub const INTERVAL: Duration = Duration::from_secs(60);
 /// rule 3.
 pub const FORCED: Duration = Duration::from_secs(10);
 
-/// When the last sync began, behind rule 2's turn, and when each caller
-/// last forced one.
+/// When the last sync began, the turn rule 2 keeps, when each caller
+/// last forced one, and the ids rule 7 remembers.
 #[derive(Default)]
 pub struct Sync {
-    last: tokio::sync::Mutex<Option<Instant>>,
+    last: std::sync::Mutex<Option<Instant>>,
+    running: tokio::sync::Mutex<()>,
     forced: std::sync::Mutex<HashMap<Who, Instant>>,
+    ids: std::sync::Mutex<HashMap<Who, i32>>,
 }
 
 impl Sync {
-    /// The sync, where it is due: rules 1, 2 and 6.
-    pub async fn maybe(&self, state: &State, registered: &Request) {
-        let mut last = self.last.lock().await;
-        if last.is_none_or(|last| last.elapsed() >= INTERVAL) {
-            *last = Some(Instant::now());
-            if let Err(failure) = sync(state, registered).await {
+    /// Whether a sync is due, which it then has begun: rule 1.
+    fn due(&self) -> bool {
+        let Ok(mut last) = self.last.lock() else { return false };
+        if last.is_some_and(|last| last.elapsed() < INTERVAL) {
+            return false;
+        }
+        *last = Some(Instant::now());
+        true
+    }
+
+    /// The sync, where it is due, started beside the caller: rules 1,
+    /// 2 and 6.
+    pub fn maybe(&self, state: &Arc<State>, registered: &'static Request) {
+        if !self.due() {
+            return;
+        }
+        let state = Arc::clone(state);
+        tokio::spawn(async move {
+            let _turn = state.sync.running.lock().await;
+            if let Err(failure) = sync(&state, registered).await {
                 eprintln!("the sync failed: {failure}");
             }
+        });
+    }
+
+    /// The sync, where it is due, waited for: for what runs beside no
+    /// caller, as the notifications do, and needs the users current.
+    pub async fn maybe_waited(&self, state: &State, registered: &Request) {
+        if !self.due() {
+            return;
+        }
+        let _turn = self.running.lock().await;
+        if let Err(failure) = sync(state, registered).await {
+            eprintln!("the sync failed: {failure}");
         }
     }
 
-    /// The caller's id, the sync run first where it is due: rules 1
-    /// to 3, and 6.
-    pub async fn me(&self, state: &State, registered: &Request, who: &Who) -> Result<i32, Failure> {
-        self.maybe(state, registered).await;
-        if let Some(me) = id(state, who).await? {
+    /// The caller's id, a sync started where it is due: rules 1 to 3,
+    /// 6 and 7.
+    pub async fn me(&self, state: &Arc<State>, registered: &'static Request, who: &Who) -> Result<i32, Failure> {
+        self.maybe(state, registered);
+        if let Some(me) = self.known(who) {
             return Ok(me);
+        }
+        if let Some(me) = id(state, who).await? {
+            return Ok(self.remember(who, me));
         }
         // Rule 3.
         {
-            let mut last = self.last.lock().await;
+            let _turn = self.running.lock().await;
             if let Some(me) = id(state, who).await? {
-                return Ok(me);
+                return Ok(self.remember(who, me));
             }
             if !self.may_force(who) {
                 return Err(Failure::Unlisted(who.clone()));
             }
-            *last = Some(Instant::now());
+            if let Ok(mut last) = self.last.lock() {
+                *last = Some(Instant::now());
+            }
             sync(state, registered).await?;
         }
-        id(state, who).await?.ok_or_else(|| Failure::Unlisted(who.clone()))
+        let me = id(state, who).await?.ok_or_else(|| Failure::Unlisted(who.clone()))?;
+        Ok(self.remember(who, me))
+    }
+
+    /// Rule 7: the caller's id, where it is remembered.
+    fn known(&self, who: &Who) -> Option<i32> {
+        self.ids.lock().ok().and_then(|ids| ids.get(who).copied())
+    }
+
+    /// Rule 7: the caller's id, remembered.
+    fn remember(&self, who: &Who, me: i32) -> i32 {
+        if let Ok(mut ids) = self.ids.lock() {
+            ids.insert(who.clone(), me);
+        }
+        me
+    }
+
+    /// Rule 7: the removed users' ids, forgotten.
+    pub fn forget(&self, removed: &[i32]) {
+        if let Ok(mut ids) = self.ids.lock() {
+            ids.retain(|_, id| !removed.contains(id));
+        }
     }
 
     /// Whether the caller may force a sync now, which it then has:
@@ -246,9 +304,11 @@ async fn sync(state: &State, registered: &Request) -> Result<(), Failure> {
     }
     if !removed.is_empty() {
         let removed: Vec<i32> = sqlx::query_scalar("DELETE FROM messenger.users WHERE id = ANY($1) RETURNING id").bind(&removed).fetch_all(&mut *transaction).await?;
-        for id in removed {
+        for &id in &removed {
             sqlx::raw_sql(sqlx::AssertSqlSafe(format!("DROP SCHEMA IF EXISTS u{id} CASCADE"))).execute(&mut *transaction).await?;
+            state.readers.forget(id);
         }
+        state.sync.forget(&removed);
     }
     transaction.commit().await?;
     if !agents.is_empty() || !accounts.is_empty() || !removed.is_empty() {
