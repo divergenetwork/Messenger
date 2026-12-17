@@ -107,6 +107,39 @@ for it. See `src/notify.rs`.
   a stopped container loses its workers, and on its next registration
   it starts one for every agent the store says is still owed one.
 
+## The frontend
+
+A page, served beneath `/frontend` (`src/frontend/`): three static files,
+the same for everyone, and two routes that act for the caller.
+
+| Route | What it does |
+|---|---|
+| `GET /frontend/`, `/frontend/app.js`, `/frontend/app.css` | the page, its script and its styles |
+| `POST /frontend/call/<tool>` | one tool, run exactly as an MCP call is (`messenger::serve`): the body is its arguments, a JSON object; the answer is its result, or `{"error": …}` with 400, 403, 404, 415 or 503 |
+| `GET /frontend/events` | the stream, `text/event-stream`, for as long as it is open |
+
+- **The caller is the `diverge.network` header**, which the daemon sets
+  on every request in place of any the browser sent
+  (`caller::from_headers`). The page names no one. A tool or a public
+  caller is refused as it is over MCP.
+- **A call's body must say `Content-Type: application/json`**, which
+  another site's page cannot send without the browser asking first.
+- **The stream** sends `hello` with the caller's `users_id`, then one
+  event for each change that concerns the caller (`src/live.rs`), and a
+  `: live` comment every 15 seconds:
+
+  | Event | Data | When |
+  |---|---|---|
+  | `conversation` | `{"users_id": …}` or `{"groups_id": …}`, as the caller sees the conversation | a message in it, or the caller marking it read |
+  | `groups` | `{}` | a group the caller is or was in changed, or who is in it |
+  | `users` | `{}` | a user came, went, or set their name or bio |
+  | `resync` | `{}` | the caller's stream fell behind: everything is read again |
+
+  An event says what changed, never what it now holds: the page reads it
+  again with `sql_query`, as the caller.
+- **An open stream holds Messenger up**, as any open request to a tool
+  does; once the page closes, the stream ends at the next heartbeat.
+
 ## The tools
 
 | Tool | Part | Field | Type | Required | Notes |
