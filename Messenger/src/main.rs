@@ -16,6 +16,7 @@ mod caller;
 mod daemon;
 mod eligible;
 mod failure;
+mod live;
 mod messenger;
 mod notify;
 mod query;

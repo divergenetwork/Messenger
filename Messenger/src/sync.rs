@@ -34,6 +34,7 @@ use sqlx::PgPool;
 use crate::caller::{Agent, Who};
 use crate::daemon::Users;
 use crate::failure::Failure;
+use crate::live::Change;
 use crate::messenger::State;
 
 /// The least time between two syncs: rule 1.
@@ -250,6 +251,9 @@ async fn sync(state: &State, registered: &Request) -> Result<(), Failure> {
         }
     }
     transaction.commit().await?;
+    if !agents.is_empty() || !accounts.is_empty() || !removed.is_empty() {
+        state.live.tell(Change::Users);
+    }
     Ok(())
 }
 

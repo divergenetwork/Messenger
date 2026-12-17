@@ -10,6 +10,7 @@ use rmcp::{ErrorData, RoleServer, ServerHandler};
 use crate::caller::{Who, caller};
 use crate::daemon::Daemon;
 use crate::failure::Failure;
+use crate::live::Live;
 use crate::notify::Notifier;
 use crate::register;
 use crate::store::Store;
@@ -29,6 +30,8 @@ pub struct State {
     pub sync: Sync,
     /// The agents being notified.
     pub notify: Notifier,
+    /// What changed, for the pages that are open.
+    pub live: Live,
 }
 
 /// The server one MCP session is served by: every session is a clone

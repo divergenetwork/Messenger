@@ -10,6 +10,7 @@ use sqlx::PgPool;
 
 use super::within;
 use crate::failure::{Failure, refused};
+use crate::live;
 use crate::messenger::Call;
 
 /// The longest group name, in characters.
@@ -106,6 +107,7 @@ pub async fn create_group(call: Call<'_>, parameters: CreateGroup) -> Result<Val
         .map_err(|error| taken(error, &parameters.groups_name))?;
     sqlx::query("INSERT INTO messenger.members (group_id, user_id) VALUES ($1, $2)").bind(group).bind(call.me).execute(&mut *transaction).await?;
     transaction.commit().await?;
+    call.state.live.tell(live::Change::Groups(vec![call.me]));
     Ok(json!({ "groups_id": group }))
 }
 
@@ -133,6 +135,7 @@ pub async fn edit_group(call: Call<'_>, parameters: EditGroup) -> Result<Value, 
         .execute(pool)
         .await
         .map_err(|error| taken(error, parameters.groups_name.as_deref().unwrap_or_default()))?;
+    call.state.live.tell(live::Change::Groups(members(pool, parameters.groups_id).await?));
     Ok(json!({}))
 }
 
@@ -140,8 +143,15 @@ pub async fn edit_group(call: Call<'_>, parameters: EditGroup) -> Result<Value, 
 pub async fn remove_group(call: Call<'_>, parameters: RemoveGroup) -> Result<Value, Failure> {
     let pool = call.state.store.pool(&call.state.client).await?;
     owned(pool, call.me, parameters.groups_id).await?;
+    let had = members(pool, parameters.groups_id).await?;
     sqlx::query("DELETE FROM messenger.groups WHERE id = $1").bind(parameters.groups_id).execute(pool).await?;
+    call.state.live.tell(live::Change::Groups(had));
     Ok(json!({}))
+}
+
+/// The group's members, for telling them of a change to it.
+async fn members(pool: &PgPool, group: i32) -> Result<Vec<i32>, Failure> {
+    Ok(sqlx::query_scalar("SELECT user_id FROM messenger.members WHERE group_id = $1").bind(group).fetch_all(pool).await?)
 }
 
 /// Whether the members are added or removed.
@@ -201,6 +211,10 @@ async fn change(call: Call<'_>, parameters: Members, change: Change) -> Result<V
         sqlx::query("DELETE FROM messenger.reads WHERE group_id = $1 AND reader = ANY($2)").bind(parameters.groups_id).bind(&parameters.users_ids).execute(&mut *transaction).await?;
     }
     transaction.commit().await?;
+    // Those it has now, and those it no longer has.
+    let mut concerned = members(pool, parameters.groups_id).await?;
+    concerned.extend(&parameters.users_ids);
+    call.state.live.tell(live::Change::Groups(concerned));
     Ok(json!({}))
 }
 
@@ -230,6 +244,9 @@ pub async fn leave_group(call: Call<'_>, parameters: LeaveGroup) -> Result<Value
             sqlx::query("DELETE FROM messenger.members WHERE group_id = $1 AND user_id = $2").bind(parameters.groups_id).bind(call.me).execute(&mut *transaction).await?;
             sqlx::query("DELETE FROM messenger.reads WHERE group_id = $1 AND reader = $2").bind(parameters.groups_id).bind(call.me).execute(&mut *transaction).await?;
             transaction.commit().await?;
+            let mut concerned = members(pool, parameters.groups_id).await?;
+            concerned.push(call.me);
+            call.state.live.tell(live::Change::Groups(concerned));
             Ok(json!({}))
         }
     }

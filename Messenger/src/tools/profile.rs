@@ -5,6 +5,7 @@ use serde_json::{Value, json};
 
 use super::within;
 use crate::failure::{Failure, refused};
+use crate::live::Change;
 use crate::messenger::Call;
 
 /// `set_name`'s parameters.
@@ -30,6 +31,7 @@ pub async fn set_name(call: Call<'_>, parameters: SetName) -> Result<Value, Fail
     }
     let pool = call.state.store.pool(&call.state.client).await?;
     sqlx::query("UPDATE messenger.users SET name = $2 WHERE id = $1").bind(call.me).bind(&parameters.name).execute(pool).await?;
+    call.state.live.tell(Change::Users);
     Ok(json!({}))
 }
 
@@ -40,5 +42,6 @@ pub async fn set_bio(call: Call<'_>, parameters: SetBio) -> Result<Value, Failur
     }
     let pool = call.state.store.pool(&call.state.client).await?;
     sqlx::query("UPDATE messenger.users SET bio = $2 WHERE id = $1").bind(call.me).bind(&parameters.bio).execute(pool).await?;
+    call.state.live.tell(Change::Users);
     Ok(json!({}))
 }

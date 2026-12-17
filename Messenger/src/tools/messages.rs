@@ -6,6 +6,7 @@ use sqlx::{PgConnection, PgPool};
 
 use super::{Conversation, conversation};
 use crate::failure::{Failure, refused};
+use crate::live::{Change, Seen};
 use crate::messenger::Call;
 use crate::notify;
 
@@ -125,6 +126,10 @@ pub async fn send_message(call: Call<'_>, parameters: SendMessage) -> Result<Val
         Key::Group(group) => sqlx::query_scalar("SELECT user_id FROM messenger.members WHERE group_id = $1 AND user_id <> $2").bind(group).bind(call.me).fetch_all(&mut *transaction).await?,
     };
     transaction.commit().await?;
+    call.state.live.tell(match key {
+        Key::Direct { low, high } => Change::Direct([low, high]),
+        Key::Group(group) => Change::Group { group, members: recipients.iter().copied().chain([call.me]).collect() },
+    });
     for recipient in recipients {
         notify::kick(call.state, recipient);
     }
@@ -154,5 +159,10 @@ pub async fn mark_read(call: Call<'_>, parameters: MarkRead) -> Result<Value, Fa
     .bind(parameters.messages_id)
     .execute(&mut *connection)
     .await?;
+    let seen = match key {
+        Key::Direct { low, high } => Seen::User(if low == call.me { high } else { low }),
+        Key::Group(group) => Seen::Group(group),
+    };
+    call.state.live.tell(Change::Read { reader: call.me, seen });
     Ok(json!({}))
 }
