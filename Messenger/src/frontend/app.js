@@ -83,6 +83,7 @@ function notice(error) {
 
 /** The page shown to someone Messenger does not serve. */
 function outside(message) {
+  state.outside = true;
   $("#app").hidden = true;
   const node = $("#outside");
   node.replaceChildren(
@@ -107,6 +108,9 @@ const state = {
   replyTo: null, // the message being replied to
   panel: null, // what the details show: { users_id } or { groups_id }
   live: false,
+  ready: false, // whether the rail has been read once: until then, nothing is said of it
+  opening: false, // whether the open conversation's messages are still on their way
+  outside: false, // whether Messenger refused the person: then nothing more is asked
 };
 
 /** A conversation's key, from anything that names it. */
@@ -121,7 +125,7 @@ const where = (c) => (c.users_id != null ? `users_id = ${id(c.users_id)}` : `gro
 /** What a user is called. */
 function label(userId) {
   const user = state.users.get(userId);
-  if (!user) return "someone who has left";
+  if (!user) return state.ready ? "someone who has left" : "…";
   if (user.users_name) return user.users_name;
   return user.users_kind === "agent" ? `Agent ${user.users_agent_index}` : user.users_account_subject;
 }
@@ -139,24 +143,26 @@ function title(c) {
 
 // ---------------------------------------------------------------- reading
 
-async function loadUsers() {
-  const rows = await sql("SELECT * FROM users ORDER BY users_id");
-  state.users = new Map(rows.map((row) => [row.users_id, row]));
-}
+/**
+ * Everything the rail shows, in one query, so one round trip: every
+ * user, the person's groups and who is in them, each conversation's
+ * newest message, and how many are unread in each.
+ */
+const WORLD = `SELECT
+  (SELECT coalesce(json_agg(u ORDER BY u.users_id), '[]') FROM users u) AS users,
+  (SELECT coalesce(json_agg(g), '[]') FROM groups g) AS groups,
+  (SELECT coalesce(json_agg(m), '[]') FROM users_groups m) AS members,
+  (SELECT coalesce(json_agg(l), '[]') FROM (SELECT DISTINCT ON (users_id, groups_id) * FROM messages ORDER BY users_id, groups_id, messages_id DESC) l) AS latest,
+  (SELECT coalesce(json_agg(r), '[]') FROM (SELECT users_id, groups_id, count(*) AS unread FROM messages WHERE NOT messages_read GROUP BY users_id, groups_id) r) AS unread`;
 
-async function loadGroups() {
-  const [groups, members] = await Promise.all([sql("SELECT * FROM groups"), sql("SELECT * FROM users_groups")]);
-  state.groups = new Map(groups.map((group) => [group.groups_id, { ...group, members: new Set() }]));
-  for (const member of members) state.groups.get(member.groups_id)?.members.add(member.users_id);
-}
-
-async function loadSummary() {
-  const [latest, unread] = await Promise.all([
-    sql("SELECT DISTINCT ON (users_id, groups_id) * FROM messages ORDER BY users_id, groups_id, messages_id DESC"),
-    sql("SELECT users_id, groups_id, count(*) AS unread FROM messages WHERE NOT messages_read GROUP BY users_id, groups_id"),
-  ]);
-  state.latest = new Map(latest.map((message) => [keyOf(message), message]));
-  state.unread = new Map(unread.map((row) => [keyOf(row), Number(row.unread)]));
+async function loadWorld() {
+  const [world] = await sql(WORLD);
+  state.users = new Map(world.users.map((row) => [row.users_id, row]));
+  state.groups = new Map(world.groups.map((group) => [group.groups_id, { ...group, members: new Set() }]));
+  for (const member of world.members) state.groups.get(member.groups_id)?.members.add(member.users_id);
+  state.latest = new Map(world.latest.map((message) => [keyOf(message), message]));
+  state.unread = new Map(world.unread.map((row) => [keyOf(row), Number(row.unread)]));
+  state.ready = true;
 }
 
 /** The open conversation's newest messages. */
@@ -167,6 +173,7 @@ async function loadOpen() {
   if (!same(c, state.open)) return;
   state.more = rows.length > PAGE;
   state.messages = state.more ? rows.slice(1) : rows;
+  state.opening = false;
 }
 
 /** What the open conversation has had since it was read. */
@@ -232,19 +239,13 @@ async function refresh() {
   const asked = pending;
   pending = {};
   try {
+    // The rail is one query, so whatever changed, it is read whole; the open conversation beside it.
     if (asked.all) {
-      await Promise.all([loadUsers(), loadGroups(), loadSummary()]);
-      forget();
-      await loadOpen();
+      await Promise.all([loadWorld(), loadOpen()]);
     } else {
-      const reads = [];
-      if (asked.users) reads.push(loadUsers());
-      if (asked.groups) reads.push(loadGroups());
-      if (asked.summary || asked.users || asked.groups) reads.push(loadSummary());
-      await Promise.all(reads);
-      forget();
-      if (asked.open) await loadNewer();
+      await Promise.all([asked.users || asked.groups || asked.summary ? loadWorld() : null, asked.open ? loadNewer() : null]);
     }
+    forget();
     render();
     markRead();
   } catch (error) {
@@ -279,7 +280,7 @@ function listen() {
     setLive(false);
     // A stream refused, or ended for good, is opened again in a while;
     // one that only dropped, the browser opens again by itself.
-    if (source.readyState === EventSource.CLOSED) setTimeout(listen, 5000);
+    if (source.readyState === EventSource.CLOSED && !state.outside) setTimeout(listen, 5000);
   });
 }
 
@@ -309,7 +310,11 @@ function conversations() {
 }
 
 function renderRail() {
-  $("#me").textContent = state.me != null ? label(state.me) : "…";
+  $("#me").textContent = state.me != null && state.ready ? label(state.me) : "…";
+  if (!state.ready) {
+    $("#conversations").replaceChildren(el("p", { class: "empty loading", text: "Loading conversations…" }));
+    return;
+  }
   const list = conversations();
   const rows = list.map((c) => {
     const latest = state.latest.get(keyOf(c));
@@ -336,6 +341,7 @@ async function open(c) {
     state.messages = [];
     state.more = false;
     state.replyTo = null;
+    state.opening = true;
     $("#compose-error").hidden = true;
   }
   $("#app").dataset.view = "talk";
@@ -446,7 +452,7 @@ function renderMessages(toBottom = false) {
       ),
     );
   }
-  if (!state.messages.length) nodes.push(el("div", { class: "nothing" }, el("p", { text: "No messages yet. Say hello." })));
+  if (!state.messages.length) nodes.push(el("div", { class: state.opening ? "nothing loading" : "nothing" }, el("p", { text: state.opening ? "Loading messages…" : "No messages yet. Say hello." })));
   box.replaceChildren(...nodes);
   if (atBottom) box.scrollTop = box.scrollHeight;
 }
@@ -811,7 +817,7 @@ $("#new-group").addEventListener("click", () =>
     ],
     submit: async (values) => {
       const { groups_id } = await call("create_group", values);
-      await loadGroups();
+      await loadWorld();
       open({ groups_id });
       showPanel({ groups_id });
     },
@@ -828,15 +834,17 @@ function render(toBottom = false) {
   renderPanel();
 }
 
+/** Everything at once: who the person is, the rail, and the stream; the page says it is loading until the rail has come. */
 async function start() {
-  try {
-    state.me = (await call("me")).users_id;
-  } catch (error) {
-    if (error.status === 403) return outside(error.message);
-    notice(error);
-  }
   render();
   listen();
+  const [me, world] = await Promise.allSettled([call("me"), loadWorld()]);
+  for (const failed of [me, world].filter((answer) => answer.status === "rejected")) {
+    if (failed.reason?.status === 403) return outside(failed.reason.message);
+    notice(failed.reason);
+  }
+  if (me.status === "fulfilled") state.me = me.value.users_id;
+  render();
 }
 
 start();
