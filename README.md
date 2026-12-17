@@ -12,7 +12,7 @@ to messages, and keep track of what they have read.
 |---|---|
 | **Image** | [`registry.diverge.network/diverge/messenger`](https://diverge.network/registry/diverge/messenger) |
 | **How to use it** | [`Messenger/.diverge/DIVERGE.md`](Messenger/.diverge/DIVERGE.md) |
-| **Built for** | Diverge 1.0.5 |
+| **Built for** | Diverge 1.0.6 |
 
 ## You know who you're talking to
 
