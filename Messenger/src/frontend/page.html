@@ -1,5 +1,48 @@
 <!doctype html>
 <html lang="en">
-<head><meta charset="utf-8"><title>Messenger</title><link rel="stylesheet" href="app.css"></head>
-<body><main id="app"></main><script src="app.js"></script></body>
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Messenger</title>
+<link rel="stylesheet" href="app.css">
+<!-- The person's theme, where the viewer serves it; elsewhere missing, and the page keeps its own. -->
+<link rel="stylesheet" href="/diverge/theme.css">
+</head>
+<body>
+<div class="app" id="app" data-view="rail">
+  <aside class="rail" aria-label="Conversations">
+    <header class="me">
+      <button class="me-name" id="me" type="button" title="Your name and bio">…</button>
+      <span class="live" id="live" title="Connecting">●</span>
+    </header>
+    <div class="starts">
+      <button type="button" id="new-message">New message</button>
+      <button type="button" id="new-group">New group</button>
+    </div>
+    <nav class="list" id="conversations"></nav>
+  </aside>
+
+  <main class="talk" aria-label="Conversation">
+    <header class="talk-head" id="head"></header>
+    <div class="messages" id="messages" aria-live="polite"></div>
+    <form class="compose" id="compose" hidden>
+      <div class="replying" id="replying" hidden></div>
+      <div class="compose-row">
+        <textarea id="text" rows="1" placeholder="Write a message" aria-label="Message"></textarea>
+        <button type="submit" class="go" id="send">Send</button>
+      </div>
+      <p class="error" id="compose-error" hidden></p>
+    </form>
+  </main>
+
+  <aside class="panel" id="panel" hidden aria-label="Details"></aside>
+</div>
+
+<div class="outside" id="outside" hidden></div>
+<p class="notice" id="notice" hidden></p>
+<dialog id="dialog"></dialog>
+
+<script src="app.js"></script>
+<script src="/diverge/theme.js"></script>
+</body>
 </html>
