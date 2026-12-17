@@ -21,6 +21,7 @@ mod live;
 mod messenger;
 mod notify;
 mod query;
+mod readers;
 mod register;
 mod store;
 mod sync;

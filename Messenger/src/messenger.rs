@@ -12,6 +12,7 @@ use crate::daemon::Daemon;
 use crate::failure::Failure;
 use crate::live::Live;
 use crate::notify::Notifier;
+use crate::readers::Readers;
 use crate::register;
 use crate::store::Store;
 use crate::sync::Sync;
@@ -32,6 +33,8 @@ pub struct State {
     pub notify: Notifier,
     /// What changed, for the pages that are open.
     pub live: Live,
+    /// Each user's own connections, kept open for its queries.
+    pub readers: Readers,
 }
 
 /// The server one MCP session is served by: every session is a clone
