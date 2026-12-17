@@ -38,7 +38,8 @@ FROM docker.io/library/alpine@sha256:28bd5fe8b56d1bd048e5babf5b10710ebe0bae67db8
 
 COPY --from=build /build/target/release/messenger /usr/local/bin/messenger
 
-# The image's arguments schema and its description, read by the proxy.
+# The image's arguments schema and its description, read by the proxy,
+# and its icons, read by the registry when the image is pushed.
 COPY Messenger/.diverge /.diverge
 
 # Messenger's own server, on the loopback: 8080, or whatever `PORT`
