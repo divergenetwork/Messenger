@@ -17,7 +17,7 @@ path = "src/main.rs"
 diverge-sdk = { workspace = true }
 # The program's door: `/register`, and the MCP server at `/mcp`.
 axum = { version = "0.8.9" }
-rmcp = { version = "3.11.0", default-features = false, features = ["server", "transport-streamable-http-server"] }
+rmcp = { version = "3.16.0", default-features = false, features = ["server", "transport-streamable-http-server"] }
 # Each tool's parameters state their own JSON Schema; `--schema` states
 # the arguments'.
 schemars = { version = "1.2.3" }
