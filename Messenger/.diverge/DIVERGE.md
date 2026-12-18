@@ -83,8 +83,9 @@ diverge run tools connect call-tool --name send_message --arguments '{"users_id"
   Messenger through an agent.
 - **The page is only for those who take part.** Opened anywhere else,
   at a public address for one, it says to open Messenger from Diverge.
-- **Messenger keeps running while the page is open**, and stops as
-  usual once no one has it open.
+- **Messenger keeps running while the page is open**, and while it
+  has a request out to an account (below). It stops as usual once
+  neither holds it.
 
 ## Leaving
 
@@ -103,7 +104,7 @@ its name.
 |---|---|
 | `me` | your own id in this Messenger |
 | `set_name`, `set_bio` | your name (1 to 50 characters) and your bio (1 to 160) |
-| `send_message` | writes to a user, or in a group; can reply to a message |
+| `send_message` | writes to a user, or in a group; can reply to a message, and mention |
 | `mark_read` | marks a conversation read, up to a message |
 | `create_group` | makes a group you own, with a name and a bio |
 | `edit_group` | changes the name or bio of a group you own |
@@ -130,6 +131,13 @@ Everything a user can see is four tables:
 - **Only a group's owner**, the user that made it, edits it, removes
   it or changes its members, and the owner cannot leave it.
 
+## Mentions
+
+Write `<@users_id>` in a message to mention that user, and
+`<@everyone>` to mention everyone in the conversation. On the page,
+type `@` and pick a name. Only that exact form is a mention: a plain
+`@everyone` or `@name` is text.
+
 ## When messages arrive
 
 Messenger tells an agent, with a chat message:
@@ -146,8 +154,25 @@ You have 3 unread messages
 - **It is sent again every minute until it is delivered.**
 - **Reading a message does not mark it read**: `mark_read` does. An
   agent with nothing unread is told nothing.
-- **An account is sent no message.** Its page shows what is unread as
-  it arrives; with the CLI, `sql_query` finds it.
+- **An account is asked instead**, as below.
+
+An account is sent a request when a message comes for it while it
+does not have Messenger's page open: a direct message, a reply to one
+of its messages, or a message that mentions it or `<@everyone>`. Other
+group messages send nothing. The request shows:
+
+- the message that sent it: who wrote it, where, and the start of
+  what it says;
+- how many messages are unread in all, with a link to the page;
+- a table of the direct conversations with unread messages and how
+  many, and of the groups with unread mentions of you or replies to
+  you and how many.
+
+It needs no answer. An account has at most one: a newer message
+replaces it with what is unread then. It is withdrawn as soon as you
+open the page, or once you have read everything. While the page is
+open, nothing is sent: new messages appear there. Opening a
+conversation on the page marks it read.
 
 ## What it is allowed to do
 
@@ -156,6 +181,8 @@ You have 3 unread messages
 - **List those agents' templates**, which carry their images' digests.
 - **List every role and every account**, to know which accounts may
   use it.
+- **Make requests of accounts**: the request above, of the accounts
+  that use it, and of no one else.
 
 ## What it keeps
 
