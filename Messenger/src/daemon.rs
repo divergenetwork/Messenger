@@ -10,7 +10,8 @@ use std::collections::{BTreeSet, HashMap};
 use diverge_sdk::container_proxy::inside::Client;
 use diverge_sdk::container_proxy::inside::register::request::Request;
 use diverge_sdk::daemon::endpoints::agents::{message, templates};
-use diverge_sdk::daemon::endpoints::{accounts, roles, tools};
+use diverge_sdk::daemon::client::Cancel;
+use diverge_sdk::daemon::endpoints::{accounts, requests, roles, tools};
 use diverge_sdk::daemon::reference;
 use diverge_sdk::shared::Identity;
 use diverge_sdk::wire::client::handle::Handle;
@@ -85,6 +86,27 @@ impl Daemon {
                 Err(Failure::Daemon(error.to_string()))
             }
         }
+    }
+
+    /// Make a request of `account` that takes no answer, and keep it
+    /// open: what it says, and what withdraws it. Asked again once on a
+    /// connection dialled anew.
+    pub async fn ask(&self, client: &Client, account: Identity, text: &str) -> Result<(requests::create::client::execute::ExecuteStream, Cancel), Failure> {
+        let request = requests::create::client::request::Frame {
+            request: vec![ContentBlock::text(text)],
+            respondable: false,
+            to: requests::create::client::request::To::Only(requests::create::client::request::Only { accounts: vec![account], ..Default::default() }),
+            relay: None,
+        };
+        let handle = self.handle(client).await?;
+        if let Ok(opened) = requests::create::client::execute::execute(&handle, &request).await {
+            return Ok(opened);
+        }
+        self.forget().await;
+        let handle = self.handle(client).await?;
+        requests::create::client::execute::execute(&handle, &request).await.map_err(|error| {
+            Failure::Daemon(error.to_string())
+        })
     }
 
     /// The image digest of each template named, by id: one list, read

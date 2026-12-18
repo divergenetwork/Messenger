@@ -44,13 +44,15 @@ pub fn own(registered: &Request) -> reference::Tool {
 /// 4. `list` over every role, whose grants and holders say which
 ///    accounts may use Messenger, and over every account, which says
 ///    which are administrators.
+/// 5. `request` over accounts, to tell those that use it what they
+///    have unread: see [`asks`](crate::asks).
 fn permissions() -> Vec<Grant> {
     vec![
         Grant::Agents(agents::Permission::Over { actions: vec![agents::Over::Message], within: agents::Within::Attached }),
         Grant::Tools(tools::Permission::Over { actions: vec![tools::Over::Get], within: tools::Within::Itself }),
         Grant::AgentsTemplates(agents_templates::Permission::Over { actions: vec![agents_templates::Over::List], within: agents_templates::Within::Attached }),
         Grant::Roles(roles::Permission::Over { actions: vec![roles::Over::List], within: Reach::Any }),
-        Grant::Accounts(accounts::Permission::Over { actions: vec![accounts::Over::List], within: Reach::Any }),
+        Grant::Accounts(accounts::Permission::Over { actions: vec![accounts::Over::List, accounts::Over::Request], within: Reach::Any }),
     ]
 }
 
@@ -72,6 +74,7 @@ pub async fn register(Shared(state): Shared<Arc<State>>, Json(request): Json<Req
     if REGISTERED.set(request).is_err() {
         return Err((StatusCode::CONFLICT, Json(json!({ "kind": "registered", "error": "Messenger is registered, and it never changes" }))));
     }
-    tokio::spawn(notify::bootstrap(state));
+    tokio::spawn(notify::bootstrap(state.clone()));
+    tokio::spawn(crate::asks::bootstrap(state));
     Ok((StatusCode::OK, Json(Response { dependencies: Vec::new(), permissions: permissions() })))
 }

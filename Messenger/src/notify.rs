@@ -27,7 +27,7 @@
 //! 5. **A message sent kicks its recipients' workers**, and a kick that
 //!    finds a worker running tells it to look again before it stops.
 //! 6. **Agents alone are notified.** An account has no conversation to
-//!    put one into; it sees what is unread with `sql_query`. A kick for
+//!    put one into; it is asked instead: see [`asks`](crate::asks). A kick for
 //!    an account ends at once: the store owes it nothing.
 
 use std::collections::HashMap;

@@ -42,6 +42,7 @@ use tokio::sync::{broadcast, mpsc};
 use crate::caller::{self, Who};
 use crate::failure::Failure;
 use crate::live::{self, Event};
+use crate::asks::Asks;
 use crate::messenger::{self, State as Shared};
 use crate::{register, tools};
 
@@ -137,7 +138,10 @@ async fn events(State(state): State<Arc<Shared>>, headers: HeaderMap) -> Respons
     // Heard from before `hello`, so that nothing after it is missed.
     let mut heard = state.live.hear();
     let (sent, taken) = mpsc::channel::<Bytes>(16);
+    // The person is connected while the stream is open: no request is made of them.
+    let connected = Asks::connected(&state, me);
     tokio::spawn(async move {
+        let _connected = connected;
         if sent.send(frame("hello", &json!({ "users_id": me }))).await.is_err() {
             return;
         }

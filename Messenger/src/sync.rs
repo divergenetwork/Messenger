@@ -309,6 +309,7 @@ async fn sync(state: &State, registered: &Request) -> Result<(), Failure> {
             state.readers.forget(id);
         }
         state.sync.forget(&removed);
+        state.asks.forget(&removed).await;
     }
     transaction.commit().await?;
     if !agents.is_empty() || !accounts.is_empty() || !removed.is_empty() {

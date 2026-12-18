@@ -19,6 +19,8 @@
 //!   counted its unread messages. It is the clock of
 //!   [`notify`](crate::notify), and what it reads again after a
 //!   restart. Only agents are notified.
+//! - `asked`: the accounts a request stands for, each with the preview
+//!   it shows: what [`asks`](crate::asks) makes again after a restart.
 //!
 //! Removing a user removes, by cascade, its memberships, the groups it
 //! owns with their messages, and its direct conversations; the messages
@@ -104,14 +106,23 @@ CREATE TABLE IF NOT EXISTS messenger.notified (
     user_id INTEGER     PRIMARY KEY REFERENCES messenger.users (id) ON DELETE CASCADE,
     counted TIMESTAMPTZ NOT NULL
 );
+
+CREATE TABLE IF NOT EXISTS messenger.asked (
+    user_id INTEGER PRIMARY KEY REFERENCES messenger.users (id) ON DELETE CASCADE,
+    preview TEXT    NOT NULL
+);
 "#;
+
+/// What a user is called, as the page calls it, in SQL: `{u}` is
+/// replaced with the alias of `messenger.users`.
+pub const NAME: &str = "COALESCE({u}.name, CASE WHEN {u}.kind = 'agent' THEN 'Agent ' || {u}.agent_index ELSE {u}.subject END)";
 
 /// The unread messages of the user `user` names, a column or a
 /// parameter: sent by another, in its direct conversations or its
-/// groups, past how far it has read. Their `created_at`.
-fn unread(user: &str) -> String {
+/// groups, past how far it has read. Every column of each.
+pub fn unread(user: &str) -> String {
     format!(
-        "SELECT x.created_at FROM messenger.messages x \
+        "SELECT x.* FROM messenger.messages x \
          LEFT JOIN messenger.reads r ON r.reader = {user} AND ( \
              (x.group_id IS NULL AND r.group_id IS NULL AND r.user_id = CASE WHEN x.low = {user} THEN x.high ELSE x.low END) \
              OR (x.group_id IS NOT NULL AND r.user_id IS NULL AND r.group_id = x.group_id)) \

@@ -7,6 +7,7 @@ use rmcp::model::{CallToolRequestParams, CallToolResponse, CallToolResult, Conte
 use rmcp::service::RequestContext;
 use rmcp::{ErrorData, RoleServer, ServerHandler};
 
+use crate::asks::Asks;
 use crate::caller::{Who, caller};
 use crate::daemon::Daemon;
 use crate::failure::Failure;
@@ -35,6 +36,8 @@ pub struct State {
     pub live: Live,
     /// Each user's own connections, kept open for its queries.
     pub readers: Readers,
+    /// The requests made of accounts, and who has the page open.
+    pub asks: Asks,
 }
 
 /// The server one MCP session is served by: every session is a clone

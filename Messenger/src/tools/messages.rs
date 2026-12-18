@@ -8,6 +8,7 @@ use super::{Conversation, conversation};
 use crate::failure::{Failure, refused};
 use crate::live::{Change, Seen};
 use crate::messenger::Call;
+use crate::asks::{self, Sent};
 use crate::notify;
 
 /// `send_message`'s parameters.
@@ -131,8 +132,17 @@ pub async fn send_message(call: Call<'_>, parameters: SendMessage) -> Result<Val
         Key::Direct { low, high } => Change::Direct([low, high]),
         Key::Group(group) => Change::Group { group, members: recipients.iter().copied().chain([call.me]).collect() },
     });
-    for recipient in recipients {
+    for &recipient in &recipients {
         notify::kick(call.state, recipient);
+    }
+    let sent = Sent { sender: call.me, group: match key { Key::Group(group) => Some(group), Key::Direct { .. } => None }, replied_to: parameters.messages_id_replied_to, content: parameters.content };
+    match asks::asked(pool, &sent, &recipients).await {
+        Ok(asked) => {
+            for account in asked {
+                tokio::spawn(asks::ask(call.state.clone(), account, sent.clone()));
+            }
+        }
+        Err(failure) => eprintln!("who message {number} asks could not be read: {failure}"),
     }
     Ok(json!({ "messages_id": number }))
 }
@@ -165,5 +175,6 @@ pub async fn mark_read(call: Call<'_>, parameters: MarkRead) -> Result<Value, Fa
         Key::Group(group) => Seen::Group(group),
     };
     call.state.live.tell(Change::Read { reader: call.me, seen });
+    tokio::spawn(asks::read(call.state.clone(), call.me));
     Ok(json!({}))
 }
