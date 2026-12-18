@@ -135,6 +135,33 @@ function speaker(userId) {
   return userId === state.me ? "You" : label(userId);
 }
 
+/** A mention in a message: `<@users_id>`, or `<@everyone>`. */
+const MENTION = /<@(\d+|everyone)>/g;
+
+/** What a mention reads as: "@" and the name. */
+function mentionLabel(who) {
+  return who === "everyone" ? "@everyone" : `@${label(Number(who))}`;
+}
+
+/** A message as nodes, its mentions marked: one of the person, or of everyone, stands out. */
+function rich(content) {
+  const nodes = [];
+  let at = 0;
+  for (const match of content.matchAll(MENTION)) {
+    if (match.index > at) nodes.push(content.slice(at, match.index));
+    const mine = match[1] === "everyone" || Number(match[1]) === state.me;
+    nodes.push(el("span", { class: `mention${mine ? " me" : ""}`, text: mentionLabel(match[1]) }));
+    at = match.index + match[0].length;
+  }
+  if (at < content.length) nodes.push(content.slice(at));
+  return nodes;
+}
+
+/** A message as text, its mentions as names. */
+function plain(content) {
+  return content.replace(MENTION, (_, who) => mentionLabel(who));
+}
+
 /** What a conversation is called. */
 function title(c) {
   if (c.users_id != null) return label(c.users_id);
@@ -319,7 +346,7 @@ function renderRail() {
   const rows = list.map((c) => {
     const latest = state.latest.get(keyOf(c));
     const unread = state.unread.get(keyOf(c)) ?? 0;
-    const preview = latest ? `${speaker(latest.sender_users_id)}: ${latest.messages_content}` : c.groups_id != null ? "No messages yet" : "New conversation";
+    const preview = latest ? `${speaker(latest.sender_users_id)}: ${plain(latest.messages_content)}` : c.groups_id != null ? "No messages yet" : "New conversation";
     return el(
       "button",
       { type: "button", class: `row${same(c, state.open) ? " here" : ""}`, onclick: () => open(c) },
@@ -435,14 +462,14 @@ function renderMessages(toBottom = false) {
     let quote = null;
     if (message.messages_id_replied_to != null) {
       const replied = byId.get(message.messages_id_replied_to);
-      quote = el("div", { class: "quote", title: "Show the message", onclick: () => jumpTo(message.messages_id_replied_to) }, replied ? `${speaker(replied.sender_users_id)}: ${replied.messages_content}` : "An earlier message");
+      quote = el("div", { class: "quote", title: "Show the message", onclick: () => jumpTo(message.messages_id_replied_to) }, replied ? `${speaker(replied.sender_users_id)}: ${plain(replied.messages_content)}` : "An earlier message");
     }
     nodes.push(
       el(
         "div",
         { class: `message${mine ? " mine" : ""}`, "data-message": message.messages_id },
         showFrom ? el("div", { class: "from", text: label(message.sender_users_id), onclick: () => showPanel({ users_id: message.sender_users_id }) }) : null,
-        el("div", { class: "bubble" }, quote, message.messages_content),
+        el("div", { class: "bubble" }, quote, rich(message.messages_content)),
         el(
           "div",
           { class: "meta" },
@@ -471,7 +498,7 @@ function renderReplying() {
     return;
   }
   bar.replaceChildren(
-    el("span", { text: `Replying to ${message.sender_users_id === state.me ? "yourself" : label(message.sender_users_id)}: ${message.messages_content}` }),
+    el("span", { text: `Replying to ${message.sender_users_id === state.me ? "yourself" : label(message.sender_users_id)}: ${plain(message.messages_content)}` }),
     el("button", { type: "button", class: "plain", title: "Cancel the reply", onclick: () => replyTo(null) }, "×"),
   );
   bar.hidden = false;
@@ -500,6 +527,7 @@ async function send(event) {
     await call("send_message", sent);
     text.value = "";
     fit();
+    renderSuggest();
     state.replyTo = null;
     renderReplying();
     soon({ summary: true, open: true });
@@ -512,9 +540,78 @@ async function send(event) {
   }
 }
 
+// ---------------------------------------------------------------- mentions
+
+/** Who may be mentioned in the open conversation. */
+function mentionable(c) {
+  const ids = c.users_id != null ? [c.users_id] : [...(state.groups.get(c.groups_id)?.members ?? [])];
+  return ids.filter((userId) => userId !== state.me && state.users.has(userId));
+}
+
+/** The `@` word being typed at the caret, with where its `@` is, or null. */
+function typing() {
+  const text = $("#text");
+  const before = text.value.slice(0, text.selectionStart);
+  const match = /(^|\s)@([^\s@<>]*)$/.exec(before);
+  return match ? { start: before.length - match[2].length - 1, query: match[2].toLowerCase() } : null;
+}
+
+/** Who matches what is typed: up to six users, then everyone. */
+function suggestions() {
+  const c = state.open;
+  const typed = c && typing();
+  if (!typed) return [];
+  const found = mentionable(c)
+    .filter((userId) => label(userId).toLowerCase().includes(typed.query))
+    .slice(0, 6)
+    .map((userId) => ({ token: `<@${userId}>`, name: label(userId) }));
+  if ("everyone".startsWith(typed.query)) found.push({ token: "<@everyone>", name: "everyone" });
+  return found;
+}
+
+function renderSuggest() {
+  const box = $("#suggest");
+  const found = suggestions();
+  box.hidden = !found.length;
+  box.replaceChildren(
+    ...found.map((one, at) =>
+      el("button", { type: "button", class: `plain${at === 0 ? " first" : ""}`, onmousedown: (event) => { event.preventDefault(); mention(one.token); } }, `@${one.name}`),
+    ),
+  );
+}
+
+/** Puts a mention in place of the `@` word being typed. */
+function mention(token) {
+  const text = $("#text");
+  const typed = typing();
+  if (!typed) return;
+  const end = text.selectionStart;
+  text.value = `${text.value.slice(0, typed.start)}${token} ${text.value.slice(end)}`;
+  const caret = typed.start + token.length + 1;
+  text.setSelectionRange(caret, caret);
+  fit();
+  renderSuggest();
+  text.focus();
+}
+
 $("#compose").addEventListener("submit", send);
-$("#text").addEventListener("input", fit);
+$("#text").addEventListener("input", () => {
+  fit();
+  renderSuggest();
+});
+$("#text").addEventListener("click", renderSuggest);
 $("#text").addEventListener("keydown", (event) => {
+  const shown = !$("#suggest").hidden;
+  const first = shown && suggestions()[0];
+  if (first && (event.key === "Tab" || (event.key === "Enter" && !event.shiftKey && !event.isComposing))) {
+    event.preventDefault();
+    mention(first.token);
+    return;
+  }
+  if (shown && event.key === "Escape") {
+    $("#suggest").hidden = true;
+    return;
+  }
   if (event.key === "Enter" && !event.shiftKey && !event.isComposing) send(event);
 });
 

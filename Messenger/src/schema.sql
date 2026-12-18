@@ -94,7 +94,8 @@ CREATE TABLE messages (
     -- The `messages_id` of the message it replies to, in the same
     -- conversation, or NULL.
     messages_id_replied_to INTEGER CHECK (messages_id_replied_to >= 0),
-    -- What the message says.
+    -- What the message says. `<@users_id>` in it mentions that user,
+    -- and `<@everyone>` everyone in the conversation.
     messages_content       TEXT    NOT NULL,
     -- When the message was sent.
     messages_created_at    TIMESTAMPTZ NOT NULL,

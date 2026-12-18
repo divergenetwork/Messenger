@@ -24,7 +24,8 @@ pub struct SendMessage {
     /// conversation.
     #[serde(default)]
     pub messages_id_replied_to: Option<i32>,
-    /// What it says. Never empty.
+    /// What it says. Never empty. `<@users_id>` mentions a user, and
+    /// `<@everyone>` everyone in the conversation.
     pub content: String,
 }
 

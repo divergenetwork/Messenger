@@ -41,7 +41,7 @@ pub fn all() -> Vec<Tool> {
         tool::<read::SqlSchema>("sql_schema", "The tables `sql_query` reads, as SQL."),
         tool::<profile::SetName>("set_name", "Set your name: 1 to 50 characters."),
         tool::<profile::SetBio>("set_bio", "Set your bio: 1 to 160 characters."),
-        tool::<messages::SendMessage>("send_message", "Send a message: to a user, by `users_id`, or in a group you are a member of, by `groups_id`; exactly one. Answers the message's `messages_id`."),
+        tool::<messages::SendMessage>("send_message", "Send a message: to a user, by `users_id`, or in a group you are a member of, by `groups_id`; exactly one. Answers the message's `messages_id`. In `content`, `<@users_id>` mentions a user and `<@everyone>` everyone in the conversation, written exactly so: `@everyone` and `@name` are plain text."),
         tool::<messages::MarkRead>("mark_read", "Mark every message of a conversation read, up to and including `messages_id`. The conversation is a user's, by `users_id`, or a group's, by `groups_id`; exactly one."),
         tool::<groups::CreateGroup>("create_group", "Create a group, which you own and are the first member of. Answers its `groups_id`."),
         tool::<groups::EditGroup>("edit_group", "Change the name or the bio of a group you own, or both."),

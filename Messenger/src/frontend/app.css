@@ -216,6 +216,10 @@ input:hover, textarea:hover { border-color: var(--line-hover); }
 .message.flash .bubble { border-color: var(--here); }
 .nothing { margin: auto; padding: var(--space-6); color: var(--text-3); text-align: center; }
 
+.mention { color: var(--accent); font-weight: 600; }
+.mention.me { background: var(--accent-soft); border-radius: 4px; padding: 0 2px; }
+.suggest { display: flex; flex-wrap: wrap; gap: var(--space-2); margin-bottom: var(--space-2); }
+.suggest .first { border-color: var(--accent); }
 .compose { padding: var(--space-3) var(--space-4); border-top: 1px solid var(--line); }
 .compose-row { display: flex; gap: var(--space-2); align-items: flex-end; }
 .compose textarea { resize: none; max-height: 40vh; line-height: 1.4; }

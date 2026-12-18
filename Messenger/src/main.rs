@@ -18,6 +18,7 @@ mod eligible;
 mod failure;
 mod frontend;
 mod live;
+mod mentions;
 mod messenger;
 mod notify;
 mod query;
