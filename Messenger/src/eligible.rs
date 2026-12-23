@@ -3,24 +3,24 @@
 //! The rules:
 //!
 //! 1. **A grant over tools that reaches Messenger** with `frontend` or
-//!    `api` among its actions makes the account a user: what the daemon
+//!    `api` among its actions makes the account a user: what the civilization
 //!    asks of an account that opens Messenger's page or calls its API.
 //!    `connect` does not: a connect is always for an agent the account
 //!    holds, which is a user of its own while Messenger is attached to
 //!    it, and makes its account none.
 //! 2. **It reaches Messenger** by `within: "any"`, or by a filter
-//!    Messenger's own record passes, as the daemon tests it: [`test`]
-//!    is `diverge-daemon/src/judge/filter/tools.rs`'s, but for rule 3.
+//!    Messenger's own record passes, as the civilization tests it: [`test`]
+//!    is `diverge-civilization/src/judge/filter/tools.rs`'s, but for rule 3.
 //! 3. **`in_use` is ignored.** It says whether Messenger runs, and
 //!    Messenger stopping when idle never changes who its users are.
 //! 4. **An administrator** holds every grant, so is a user: the sync
 //!    reads that from the accounts list, not from here.
 
-use diverge_sdk::daemon::endpoints::tools::list::client::request::Filter;
-use diverge_sdk::daemon::endpoints::tools::list::server::response::Listed;
-use diverge_sdk::daemon::grant::tools::{Over, Permission};
-use diverge_sdk::daemon::grant::{Grant, Within};
-use diverge_sdk::daemon::{key, reference};
+use diverge_sdk::civilization::endpoints::tools::list::client::request::Filter;
+use diverge_sdk::civilization::endpoints::tools::list::server::response::Listed;
+use diverge_sdk::civilization::grant::tools::{Over, Permission};
+use diverge_sdk::civilization::grant::{Grant, Within};
+use diverge_sdk::civilization::{key, reference};
 use diverge_sdk::shared::permission::tools::Owner;
 
 /// The actions any one of which makes a user: rule 1.
@@ -41,7 +41,7 @@ pub fn reaches(grants: &[Grant], messenger: &Listed) -> bool {
     })
 }
 
-/// Whether Messenger's record passes `filter`: the daemon's test, but
+/// Whether Messenger's record passes `filter`: the civilization's test, but
 /// for `in_use` (rule 3).
 fn test(filter: &Filter, tool: &Listed) -> bool {
     let tags = &tool.tags;
@@ -61,13 +61,13 @@ fn test(filter: &Filter, tool: &Listed) -> bool {
 }
 
 /// Whether the owner is the one the reference names: an agent by its
-/// name or by its template and index, nobody, or another daemon.
+/// name or by its template and index, nobody, or another civilization.
 fn owned_by(owner: &key::Owner, reference: &reference::Owner) -> bool {
     match (owner, reference) {
         (key::Owner::Agent(agent), reference::Owner::Agent(reference::Agent::Name { name })) => agent.name.as_ref() == Some(name),
         (key::Owner::Agent(agent), reference::Owner::Agent(reference::Agent::TemplateIndex { template, index })) => &agent.template == template && agent.index == *index,
         (key::Owner::Template, reference::Owner::Template) => true,
-        (key::Owner::Daemon(place), reference::Owner::Daemon(wanted)) => place == wanted,
+        (key::Owner::Civilization(place), reference::Owner::Civilization(wanted)) => place == wanted,
         _ => false,
     }
 }
@@ -111,7 +111,7 @@ mod tests {
         .expect("the record parses")
     }
 
-    /// Whether one grant, as the daemon's role holds it, makes a user.
+    /// Whether one grant, as the civilization's role holds it, makes a user.
     fn user(grant: Value) -> bool {
         let grant: Grant = serde_json::from_value(grant).expect("the grant parses");
         reaches(&[grant], &messenger())

@@ -1,4 +1,4 @@
-//! The daemon, as Messenger reaches it: its users, the agents'
+//! The civilization, as Messenger reaches it: its users, the agents'
 //! images' digests, and the notifications it sends agents.
 //!
 //! Nothing is held open. Messenger's own record is read once; every
@@ -9,10 +9,10 @@ use std::collections::{BTreeSet, HashMap};
 
 use diverge_sdk::container_proxy::inside::Client;
 use diverge_sdk::container_proxy::inside::register::request::Request;
-use diverge_sdk::daemon::endpoints::agents::{message, templates};
-use diverge_sdk::daemon::client::Cancel;
-use diverge_sdk::daemon::endpoints::{accounts, requests, roles, tools};
-use diverge_sdk::daemon::reference;
+use diverge_sdk::civilization::endpoints::agents::{message, templates};
+use diverge_sdk::civilization::client::Cancel;
+use diverge_sdk::civilization::endpoints::{accounts, requests, roles, tools};
+use diverge_sdk::civilization::reference;
 use diverge_sdk::shared::Identity;
 use diverge_sdk::wire::client::handle::Handle;
 use futures_util::StreamExt as _;
@@ -24,7 +24,7 @@ use crate::eligible;
 use crate::failure::Failure;
 use crate::register;
 
-/// Messenger's users, as one read of the daemon finds them.
+/// Messenger's users, as one read of the civilization finds them.
 #[derive(Debug, Clone, Default, PartialEq, Eq)]
 pub struct Users {
     /// Every agent that has Messenger.
@@ -36,30 +36,30 @@ pub struct Users {
     pub accounts: BTreeSet<Identity>,
 }
 
-/// Whom a message is for: an agent of this daemon's, or one an account
+/// Whom a message is for: an agent of this civilization's, or one an account
 /// holds.
 pub enum To {
-    /// An agent of this daemon's.
+    /// An agent of this civilization's.
     Here(reference::Agent),
     /// An agent an account holds.
     Held(Held),
 }
 
-/// The connection to the daemon: dialled on first use, kept, and
+/// The connection to the civilization: dialled on first use, kept, and
 /// dialled again when an ask finds it gone.
 #[derive(Default)]
-pub struct Daemon {
+pub struct Civilization {
     handle: Mutex<Option<Handle>>,
 }
 
-impl Daemon {
+impl Civilization {
     /// The handle held, or a new one dialled.
     async fn handle(&self, client: &Client) -> Result<Handle, Failure> {
         let mut held = self.handle.lock().await;
         if let Some(handle) = held.as_ref() {
             return Ok(handle.clone());
         }
-        let handle = client.daemon().await.map_err(|error| Failure::Daemon(error.to_string()))?;
+        let handle = client.civilization().await.map_err(|error| Failure::Civilization(error.to_string()))?;
         *held = Some(handle.clone());
         Ok(handle)
     }
@@ -81,9 +81,9 @@ impl Daemon {
     }
 
     /// Send the agent `text` as a chat message, unwatched: `Ok` once
-    /// the daemon says its program has it, which may be a whole start
+    /// the civilization says its program has it, which may be a whole start
     /// away. Anything else is the failure, said. An agent of this
-    /// daemon's is named by its template and index; one an account holds
+    /// civilization's is named by its template and index; one an account holds
     /// by its four members, beside the account.
     pub async fn message(&self, client: &Client, to: To, text: &str) -> Result<(), Failure> {
         let handle = self.handle(client).await?;
@@ -94,14 +94,14 @@ impl Daemon {
         let request = message::client::request::Frame { agent, account, message: message::client::request::Message::Chat { content: vec![ContentBlock::text(text)] }, watch: None, relay: None };
         match message::client::execute::execute(&handle, &request).await {
             Ok(message::server::response::Frame::Delivered) => Ok(()),
-            Ok(message::server::response::Frame::Forbidden) => Err(Failure::Daemon("the daemon does not let Messenger message that agent".to_string())),
-            Ok(message::server::response::Frame::Error(error)) => Err(Failure::Daemon(error.0.to_string())),
-            Ok(message::server::response::Frame::NoChat) => Err(Failure::Daemon("the agent's image takes no chat message".to_string())),
-            Ok(message::server::response::Frame::NotConnected) => Err(Failure::Daemon("the agent's daemon holds no connect to Messenger for it now".to_string())),
-            Ok(other) => Err(Failure::Daemon(format!("the message was not delivered: {other:?}"))),
+            Ok(message::server::response::Frame::Forbidden) => Err(Failure::Civilization("the civilization does not let Messenger message that agent".to_string())),
+            Ok(message::server::response::Frame::Error(error)) => Err(Failure::Civilization(error.0.to_string())),
+            Ok(message::server::response::Frame::NoChat) => Err(Failure::Civilization("the agent's image takes no chat message".to_string())),
+            Ok(message::server::response::Frame::NotConnected) => Err(Failure::Civilization("the agent's civilization holds no connect to Messenger for it now".to_string())),
+            Ok(other) => Err(Failure::Civilization(format!("the message was not delivered: {other:?}"))),
             Err(error) => {
                 self.forget().await;
-                Err(Failure::Daemon(error.to_string()))
+                Err(Failure::Civilization(error.to_string()))
             }
         }
     }
@@ -123,12 +123,12 @@ impl Daemon {
         self.forget().await;
         let handle = self.handle(client).await?;
         requests::create::client::execute::execute(&handle, &request).await.map_err(|error| {
-            Failure::Daemon(error.to_string())
+            Failure::Civilization(error.to_string())
         })
     }
 
     /// The image digest of each template named, by id: one list, read
-    /// to its end. A template the daemon does not show has none.
+    /// to its end. A template the civilization does not show has none.
     pub async fn digests(&self, client: &Client, ids: BTreeSet<String>) -> Result<HashMap<String, String>, Failure> {
         if ids.is_empty() {
             return Ok(HashMap::new());
@@ -165,7 +165,7 @@ async fn held(handle: &Handle, template: &str) -> Result<BTreeSet<Held>, Failure
         count: None,
         relay: None,
     };
-    let (mut stream, cancel) = accounts::agents::list::client::execute::execute(handle, &request).await.map_err(|error| Failure::Daemon(error.to_string()))?;
+    let (mut stream, cancel) = accounts::agents::list::client::execute::execute(handle, &request).await.map_err(|error| Failure::Civilization(error.to_string()))?;
     let mut held = BTreeSet::new();
     let outcome = loop {
         match stream.next().await {
@@ -173,11 +173,11 @@ async fn held(handle: &Handle, template: &str) -> Result<BTreeSet<Held>, Failure
                 held.insert(Held { account: agent.identity, agent: agent.agent });
             }
             Some(Ok(Frame::Listed)) => break Ok(held),
-            Some(Ok(Frame::Forbidden)) => break Err(Failure::Daemon("the daemon does not let Messenger list the agents accounts hold".to_string())),
-            Some(Ok(Frame::Error(error))) => break Err(Failure::Daemon(error.0.to_string())),
+            Some(Ok(Frame::Forbidden)) => break Err(Failure::Civilization("the civilization does not let Messenger list the agents accounts hold".to_string())),
+            Some(Ok(Frame::Error(error))) => break Err(Failure::Civilization(error.0.to_string())),
             Some(Ok(Frame::Changed(_) | Frame::Removed(_))) => {}
-            Some(Err(error)) => break Err(Failure::Daemon(error.to_string())),
-            None => break Err(Failure::Daemon("the list of the agents accounts hold ended before it was whole".to_string())),
+            Some(Err(error)) => break Err(Failure::Civilization(error.to_string())),
+            None => break Err(Failure::Civilization("the list of the agents accounts hold ended before it was whole".to_string())),
         }
     };
     let _ = cancel.cancel().await;
@@ -189,10 +189,10 @@ async fn own(handle: &Handle, registered: &Request) -> Result<tools::list::serve
     let request = tools::get::client::request::Frame { tool: register::own(registered), arguments: false, relay: None };
     match tools::get::client::execute::execute(handle, &request).await {
         Ok(tools::get::server::response::Frame::Found(found)) => Ok(found),
-        Ok(tools::get::server::response::Frame::NotFound) => Err(Failure::Daemon("the daemon has no record of Messenger".to_string())),
-        Ok(tools::get::server::response::Frame::Forbidden) => Err(Failure::Daemon("the daemon does not let Messenger read its own record".to_string())),
-        Ok(tools::get::server::response::Frame::Error(error)) => Err(Failure::Daemon(error.0.to_string())),
-        Err(error) => Err(Failure::Daemon(error.to_string())),
+        Ok(tools::get::server::response::Frame::NotFound) => Err(Failure::Civilization("the civilization has no record of Messenger".to_string())),
+        Ok(tools::get::server::response::Frame::Forbidden) => Err(Failure::Civilization("the civilization does not let Messenger read its own record".to_string())),
+        Ok(tools::get::server::response::Frame::Error(error)) => Err(Failure::Civilization(error.0.to_string())),
+        Err(error) => Err(Failure::Civilization(error.to_string())),
     }
 }
 
@@ -200,29 +200,29 @@ async fn own(handle: &Handle, registered: &Request) -> Result<tools::list::serve
 async fn roles(handle: &Handle) -> Result<Vec<roles::list::server::response::Role>, Failure> {
     use roles::list::server::response::Frame;
     let request = roles::list::client::request::Frame::default();
-    let (mut stream, cancel) = roles::list::client::execute::execute(handle, &request).await.map_err(|error| Failure::Daemon(error.to_string()))?;
+    let (mut stream, cancel) = roles::list::client::execute::execute(handle, &request).await.map_err(|error| Failure::Civilization(error.to_string()))?;
     let mut roles = Vec::new();
     let outcome = loop {
         match stream.next().await {
             Some(Ok(Frame::Added(role))) => roles.push(role),
             Some(Ok(Frame::Listed)) => break Ok(roles),
-            Some(Ok(Frame::Forbidden)) => break Err(Failure::Daemon("the daemon does not let Messenger list the roles".to_string())),
-            Some(Ok(Frame::Error(error))) => break Err(Failure::Daemon(error.0.to_string())),
+            Some(Ok(Frame::Forbidden)) => break Err(Failure::Civilization("the civilization does not let Messenger list the roles".to_string())),
+            Some(Ok(Frame::Error(error))) => break Err(Failure::Civilization(error.0.to_string())),
             Some(Ok(Frame::Changed(_) | Frame::Removed(_))) => {}
-            Some(Err(error)) => break Err(Failure::Daemon(error.to_string())),
-            None => break Err(Failure::Daemon("the list of roles ended before it was whole".to_string())),
+            Some(Err(error)) => break Err(Failure::Civilization(error.to_string())),
+            None => break Err(Failure::Civilization("the list of roles ended before it was whole".to_string())),
         }
     };
     let _ = cancel.cancel().await;
     outcome
 }
 
-/// Every administrator: an identity the daemon's configuration names
+/// Every administrator: an identity the civilization's configuration names
 /// that no account is, which holds every grant.
 async fn admins(handle: &Handle) -> Result<BTreeSet<Identity>, Failure> {
     use accounts::list::server::response::Frame;
     let request = accounts::list::client::request::Frame::default();
-    let (mut stream, cancel) = accounts::list::client::execute::execute(handle, &request).await.map_err(|error| Failure::Daemon(error.to_string()))?;
+    let (mut stream, cancel) = accounts::list::client::execute::execute(handle, &request).await.map_err(|error| Failure::Civilization(error.to_string()))?;
     let mut admins = BTreeSet::new();
     let outcome = loop {
         match stream.next().await {
@@ -232,11 +232,11 @@ async fn admins(handle: &Handle) -> Result<BTreeSet<Identity>, Failure> {
                 }
             }
             Some(Ok(Frame::Listed)) => break Ok(admins),
-            Some(Ok(Frame::Forbidden)) => break Err(Failure::Daemon("the daemon does not let Messenger list the accounts".to_string())),
-            Some(Ok(Frame::Error(error))) => break Err(Failure::Daemon(error.0.to_string())),
+            Some(Ok(Frame::Forbidden)) => break Err(Failure::Civilization("the civilization does not let Messenger list the accounts".to_string())),
+            Some(Ok(Frame::Error(error))) => break Err(Failure::Civilization(error.0.to_string())),
             Some(Ok(Frame::Changed(_) | Frame::Removed(_))) => {}
-            Some(Err(error)) => break Err(Failure::Daemon(error.to_string())),
-            None => break Err(Failure::Daemon("the list of accounts ended before it was whole".to_string())),
+            Some(Err(error)) => break Err(Failure::Civilization(error.to_string())),
+            None => break Err(Failure::Civilization("the list of accounts ended before it was whole".to_string())),
         }
     };
     let _ = cancel.cancel().await;
@@ -246,7 +246,7 @@ async fn admins(handle: &Handle) -> Result<BTreeSet<Identity>, Failure> {
 /// The image digest of each template listed, by id.
 async fn digests(handle: &Handle, ids: Vec<String>) -> Result<HashMap<String, String>, Failure> {
     let request = templates::list::client::request::Frame { filter: templates::list::client::request::Filter { ids, ..Default::default() }, arguments: false, count: None, relay: None };
-    let (mut stream, cancel) = templates::list::client::execute::execute(handle, &request).await.map_err(|error| Failure::Daemon(error.to_string()))?;
+    let (mut stream, cancel) = templates::list::client::execute::execute(handle, &request).await.map_err(|error| Failure::Civilization(error.to_string()))?;
     let mut digests = HashMap::new();
     let outcome = loop {
         match stream.next().await {
@@ -254,11 +254,11 @@ async fn digests(handle: &Handle, ids: Vec<String>) -> Result<HashMap<String, St
                 digests.insert(listed.id, listed.template.image.digest);
             }
             Some(Ok(templates::list::server::response::Frame::Listed)) => break Ok(digests),
-            Some(Ok(templates::list::server::response::Frame::Forbidden)) => break Err(Failure::Daemon("the daemon does not let Messenger list its agents' templates".to_string())),
-            Some(Ok(templates::list::server::response::Frame::Error(error))) => break Err(Failure::Daemon(error.0.to_string())),
+            Some(Ok(templates::list::server::response::Frame::Forbidden)) => break Err(Failure::Civilization("the civilization does not let Messenger list its agents' templates".to_string())),
+            Some(Ok(templates::list::server::response::Frame::Error(error))) => break Err(Failure::Civilization(error.0.to_string())),
             Some(Ok(templates::list::server::response::Frame::Changed(_) | templates::list::server::response::Frame::Removed(_))) => {}
-            Some(Err(error)) => break Err(Failure::Daemon(error.to_string())),
-            None => break Err(Failure::Daemon("the list of templates ended before it was whole".to_string())),
+            Some(Err(error)) => break Err(Failure::Civilization(error.to_string())),
+            None => break Err(Failure::Civilization("the list of templates ended before it was whole".to_string())),
         }
     };
     let _ = cancel.cancel().await;

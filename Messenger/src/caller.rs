@@ -1,5 +1,5 @@
 //! Who is calling: the agent, the account's agent or the account the
-//! daemon attested.
+//! civilization attested.
 
 use std::fmt;
 
@@ -20,16 +20,16 @@ pub struct Agent {
 }
 
 /// An agent an account holds: the account, and the agent by the four
-/// members its daemon states, which are the account's word.
+/// members its civilization states, which are the account's word.
 #[derive(Debug, Clone, PartialEq, Eq, Hash, PartialOrd, Ord)]
 pub struct Held {
     /// The account that holds it.
     pub account: Identity,
-    /// The agent: its daemon, and its template and index there.
+    /// The agent: its civilization, and its template and index there.
     pub agent: AccountAgent,
 }
 
-/// A user, as the daemon names it: an agent that has Messenger, an
+/// A user, as the civilization names it: an agent that has Messenger, an
 /// agent an account holds with Messenger attached, or an account
 /// allowed to use it.
 #[derive(Debug, Clone, PartialEq, Eq, Hash, PartialOrd, Ord)]
@@ -48,21 +48,21 @@ impl fmt::Display for Who {
     fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
         match self {
             Who::Agent(agent) => write!(f, "the agent {} of the template {}", agent.index, agent.template),
-            Who::AccountAgent(held) => write!(f, "the agent {} of the template {} of the daemon {}, held by the account {}", held.agent.index, held.agent.template, held.agent.daemon(), held.account),
+            Who::AccountAgent(held) => write!(f, "the agent {} of the template {} of the civilization {}, held by the account {}", held.agent.index, held.agent.template, held.agent.civilization(), held.account),
             Who::Account(identity) => write!(f, "the account {identity}"),
         }
     }
 }
 
 /// The caller of a request, from its `_meta`: the agent or account the
-/// daemon attested, never what the request says of itself. A tool is
+/// civilization attested, never what the request says of itself. A tool is
 /// refused: it uses Messenger through an agent, as that agent.
 pub fn caller(meta: &MetaObject) -> Result<Who, Failure> {
     who(attestation::request(meta).map_err(|error| Failure::Caller(error.to_string()))?)
 }
 
 /// The caller of a frontend request, from its `diverge.network` header:
-/// the daemon sets it on every request, in place of any the browser
+/// the civilization sets it on every request, in place of any the browser
 /// sent, so it is never what the page says of itself. A request with
 /// none, or with one that is not a caller, is refused.
 pub fn from_headers(headers: &HeaderMap) -> Result<Who, Failure> {
@@ -100,9 +100,9 @@ mod tests {
 
     #[test]
     fn an_accounts_agent_is_a_user_of_its_own() {
-        let who = attested(json!({"kind": "client", "identity": {"issuer": "https://identity.diverge.network", "subject": "ronald.daemon-b"}, "scope": "00000000-0000-4000-8000-000000000000", "agent": {"daemon_issuer": "https://identity.diverge.network", "daemon_subject": "ronald.daemon-b", "template": "9f2c", "index": 4}}));
+        let who = attested(json!({"kind": "client", "identity": {"issuer": "https://identity.diverge.network", "subject": "ronald.civilization-b"}, "scope": "00000000-0000-4000-8000-000000000000", "agent": {"civilization_issuer": "https://identity.diverge.network", "civilization_subject": "ronald.civilization-b", "template": "9f2c", "index": 4}}));
         let Ok(Who::AccountAgent(held)) = who else { panic!("{who:?}") };
-        assert_eq!((held.account.subject.as_str(), held.agent.template.as_str(), held.agent.index), ("ronald.daemon-b", "9f2c", 4));
+        assert_eq!((held.account.subject.as_str(), held.agent.template.as_str(), held.agent.index), ("ronald.civilization-b", "9f2c", 4));
     }
 
     #[test]

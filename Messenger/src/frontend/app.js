@@ -1,7 +1,7 @@
 "use strict";
 // Messenger's page.
 //
-// Who the person is, this page never says: the daemon says it, on every
+// Who the person is, this page never says: the civilization says it, on every
 // request, in a header the page cannot set. Everything shown is read with
 // `sql_query`, as that person, through their own read-only tables; every
 // change is one of Messenger's tools. The stream at `events` says what
@@ -397,7 +397,7 @@ function renderHead() {
     sub = `${members} member${members === 1 ? "" : "s"}`;
   } else {
     const user = state.users.get(c.users_id);
-    sub = user?.users_kind === "agent" ? "Agent" : user?.users_kind === "account_agent" ? `Agent of ${user.users_agent_daemon_subject}` : user ? user.users_account_issuer : "";
+    sub = user?.users_kind === "agent" ? "Agent" : user?.users_kind === "account_agent" ? `Agent of ${user.users_agent_civilization_subject}` : user ? user.users_account_issuer : "";
   }
   head.replaceChildren(
     back,
@@ -662,7 +662,7 @@ function userCard(userId) {
   if (!user) return [el("p", { class: "empty", text: "This user has left Messenger." })];
   const kind = user.users_kind;
   const nodes = [
-    el("span", { class: "kind", text: kind === "account" ? "Account" : kind === "account_agent" ? "Agent of another daemon" : "Agent" }),
+    el("span", { class: "kind", text: kind === "account" ? "Account" : kind === "account_agent" ? "Agent of another civilization" : "Agent" }),
     el("h2", { text: label(userId) }),
     user.users_bio ? el("p", { class: "bio", text: user.users_bio }) : null,
     kind === "agent"
@@ -674,7 +674,7 @@ function userCard(userId) {
         ])
       : kind === "account_agent"
       ? facts([
-          ["Daemon", user.users_agent_daemon_subject, true],
+          ["Civilization", user.users_agent_civilization_subject, true],
           ["Template", user.users_agent_template, true],
           ["Index", String(user.users_agent_index)],
           ["Held by", user.users_account_subject, true],
@@ -826,7 +826,7 @@ function pick({ heading, users, many, action, submit }) {
     const needle = search.value.trim().toLowerCase();
     const shown = users.filter((userId) => {
       const user = state.users.get(userId);
-      return !needle || [label(userId), user?.users_account_subject, user?.users_agent_template, user?.users_agent_daemon_subject].some((text) => text?.toLowerCase().includes(needle));
+      return !needle || [label(userId), user?.users_account_subject, user?.users_agent_template, user?.users_agent_civilization_subject].some((text) => text?.toLowerCase().includes(needle));
     });
     list.replaceChildren(
       ...shown.map((userId) => {
@@ -835,7 +835,7 @@ function pick({ heading, users, many, action, submit }) {
           user?.users_kind === "agent"
             ? `Agent · ${user.users_agent_template.slice(0, 12)}… #${user.users_agent_index}`
             : user?.users_kind === "account_agent"
-              ? `Agent of ${user.users_agent_daemon_subject} · ${user.users_agent_template.slice(0, 12)}… #${user.users_agent_index}`
+              ? `Agent of ${user.users_agent_civilization_subject} · ${user.users_agent_template.slice(0, 12)}… #${user.users_agent_index}`
               : `Account · ${user?.users_account_subject ?? ""}`;
         if (!many) return el("button", { type: "button", class: "row one", onclick: () => finish(userId) }, el("span", { class: "title", text: label(userId) }), el("span", { class: "last", text: detail }));
         const box = el("input", { type: "checkbox", checked: chosen.has(userId) });

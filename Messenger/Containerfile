@@ -4,7 +4,7 @@
 # The container proxy is NOT in this image. The host injects it at
 # runtime, and it may not be up at all until a request comes, which is
 # why Messenger touches nothing of the proxy's (the database, the
-# daemon) until a tool is called.
+# civilization) until a tool is called.
 #
 # Build from this repository's ROOT, since the crate is a member of its
 # workspace:

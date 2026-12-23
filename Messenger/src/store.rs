@@ -8,7 +8,7 @@
 //!   one that has Messenger, by its template and index, with its
 //!   image's digest. An `account_agent` is one an account holds with
 //!   Messenger attached, by the account's identity, and the identity of
-//!   the agent's daemon and its template and index there: the account's
+//!   the agent's civilization and its template and index there: the account's
 //!   word, with no digest. An `account` is one allowed to use
 //!   Messenger, by its identity. An id is never given twice: a removed
 //!   user's id stays reserved.
@@ -53,24 +53,24 @@ CREATE TABLE IF NOT EXISTS messenger.users (
     digest      TEXT,
     issuer      TEXT,
     subject     TEXT,
-    daemon_issuer  TEXT,
-    daemon_subject TEXT,
+    civilization_issuer  TEXT,
+    civilization_subject TEXT,
     name        TEXT,
     bio         TEXT,
     created_at  TIMESTAMPTZ NOT NULL DEFAULT clock_timestamp(),
     views       INTEGER     NOT NULL DEFAULT 0,
     CONSTRAINT users_agent_columns CHECK (kind <> 'agent' OR (
         template IS NOT NULL AND agent_index IS NOT NULL AND digest IS NOT NULL AND issuer IS NULL AND subject IS NULL
-        AND daemon_issuer IS NULL AND daemon_subject IS NULL)),
+        AND civilization_issuer IS NULL AND civilization_subject IS NULL)),
     CONSTRAINT users_account_agent_columns CHECK (kind <> 'account_agent' OR (
         template IS NOT NULL AND agent_index IS NOT NULL AND digest IS NULL AND issuer IS NOT NULL AND subject IS NOT NULL
-        AND daemon_issuer IS NOT NULL AND daemon_subject IS NOT NULL)),
+        AND civilization_issuer IS NOT NULL AND civilization_subject IS NOT NULL)),
     CONSTRAINT users_account_columns CHECK (kind <> 'account' OR (
         issuer IS NOT NULL AND subject IS NOT NULL AND template IS NULL AND agent_index IS NULL AND digest IS NULL
-        AND daemon_issuer IS NULL AND daemon_subject IS NULL))
+        AND civilization_issuer IS NULL AND civilization_subject IS NULL))
 );
 CREATE UNIQUE INDEX IF NOT EXISTS users_agent ON messenger.users (template, agent_index) WHERE kind = 'agent';
-CREATE UNIQUE INDEX IF NOT EXISTS users_account_agent ON messenger.users (issuer, subject, daemon_issuer, daemon_subject, template, agent_index) WHERE kind = 'account_agent';
+CREATE UNIQUE INDEX IF NOT EXISTS users_account_agent ON messenger.users (issuer, subject, civilization_issuer, civilization_subject, template, agent_index) WHERE kind = 'account_agent';
 CREATE UNIQUE INDEX IF NOT EXISTS users_account ON messenger.users (issuer, subject) WHERE kind = 'account';
 
 CREATE TABLE IF NOT EXISTS messenger.groups (
@@ -153,8 +153,8 @@ pub struct Pending {
     /// Its index.
     pub index: i64,
     /// For an agent an account holds: the account, and the agent's
-    /// daemon, each an issuer and a subject. None for an agent of this
-    /// daemon's.
+    /// civilization, each an issuer and a subject. None for an agent of this
+    /// civilization's.
     pub held: Option<(String, String, String, String)>,
     /// How many messages it has unread.
     pub unread: i64,
@@ -174,7 +174,7 @@ pub struct Pending {
 pub async fn pending(pool: &PgPool, agent: i32, interval: Duration) -> Result<Option<Pending>, Failure> {
     let statement = format!(
         "WITH unread AS ({}) \
-         SELECT a.template, a.agent_index, a.issuer, a.subject, a.daemon_issuer, a.daemon_subject, \
+         SELECT a.template, a.agent_index, a.issuer, a.subject, a.civilization_issuer, a.civilization_subject, \
                 (SELECT COUNT(*) FROM unread) AS unread, \
                 EXISTS (SELECT 1 FROM unread WHERE created_at > COALESCE(n.counted, '-infinity')) AS new, \
                 COALESCE(GREATEST(EXTRACT(EPOCH FROM (n.counted + make_interval(secs => $2) - clock_timestamp())), 0), 0)::float8 AS wait, \
@@ -185,9 +185,9 @@ pub async fn pending(pool: &PgPool, agent: i32, interval: Duration) -> Result<Op
     );
     type Row = (String, i64, Option<String>, Option<String>, Option<String>, Option<String>, i64, bool, f64, String);
     let row: Option<Row> = sqlx::query_as(AssertSqlSafe(statement)).bind(agent).bind(interval.as_secs_f64()).fetch_optional(pool).await?;
-    Ok(row.map(|(template, index, issuer, subject, daemon_issuer, daemon_subject, unread, new, wait, now)| {
-        let held = match (issuer, subject, daemon_issuer, daemon_subject) {
-            (Some(issuer), Some(subject), Some(daemon_issuer), Some(daemon_subject)) => Some((issuer, subject, daemon_issuer, daemon_subject)),
+    Ok(row.map(|(template, index, issuer, subject, civilization_issuer, civilization_subject, unread, new, wait, now)| {
+        let held = match (issuer, subject, civilization_issuer, civilization_subject) {
+            (Some(issuer), Some(subject), Some(civilization_issuer), Some(civilization_subject)) => Some((issuer, subject, civilization_issuer, civilization_subject)),
             _ => None,
         };
         Pending { template, index, held, unread, new, wait, now }

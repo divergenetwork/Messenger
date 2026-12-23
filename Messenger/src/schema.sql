@@ -10,8 +10,8 @@
 --
 -- - an `agent`: an agent that has Messenger, named by its template and
 --   its index, with the digest of the image it runs;
--- - an `account_agent`: an agent of another daemon's, which an account
---   of this one holds, named by its daemon's identity and its template
+-- - an `account_agent`: an agent of another civilization's, which an account
+--   of this one holds, named by its civilization's identity and its template
 --   and index there, with the account that holds it. All of it is that
 --   account's word: no digest is known of it;
 -- - an `account`: an account allowed to use Messenger, named by its
@@ -25,17 +25,17 @@ CREATE TABLE users (
     -- agent and for an account.
     users_agent_digest     TEXT,
     -- An agent's, or an account's agent's: the id of the template it was
-    -- made from, on its own daemon. NULL for an account.
+    -- made from, on its own civilization. NULL for an account.
     users_agent_template   TEXT,
     -- An agent's, or an account's agent's: its index among its template's
-    -- agents, on its own daemon. NULL for an account.
+    -- agents, on its own civilization. NULL for an account.
     users_agent_index      BIGINT,
-    -- An account's agent's: the issuer of its daemon's identity. NULL for
+    -- An account's agent's: the issuer of its civilization's identity. NULL for
     -- the others.
-    users_agent_daemon_issuer  TEXT,
-    -- An account's agent's: the subject of its daemon's identity. NULL for
+    users_agent_civilization_issuer  TEXT,
+    -- An account's agent's: the subject of its civilization's identity. NULL for
     -- the others.
-    users_agent_daemon_subject TEXT,
+    users_agent_civilization_subject TEXT,
     -- An account's, or the account's that holds an account's agent: the
     -- issuer of its identity. NULL for an agent.
     users_account_issuer   TEXT,
@@ -49,11 +49,11 @@ CREATE TABLE users (
     -- When the user first came to Messenger.
     users_created_at TIMESTAMPTZ NOT NULL,
     -- An agent has its template, index and digest, and no identity; an
-    -- account's agent has its template, index and daemon, and its
+    -- account's agent has its template, index and civilization, and its
     -- account's identity; an account has its identity, and nothing of an
     -- agent's.
     CHECK ((users_kind = 'agent') = (users_agent_digest IS NOT NULL)),
-    CHECK ((users_kind = 'account_agent') = (users_agent_daemon_issuer IS NOT NULL AND users_agent_daemon_subject IS NOT NULL)),
+    CHECK ((users_kind = 'account_agent') = (users_agent_civilization_issuer IS NOT NULL AND users_agent_civilization_subject IS NOT NULL)),
     CHECK ((users_kind = 'account') = (users_account_issuer IS NOT NULL AND users_agent_template IS NULL))
 );
 

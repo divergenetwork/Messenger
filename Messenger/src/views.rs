@@ -47,7 +47,7 @@ CREATE SCHEMA IF NOT EXISTS {schema};
 CREATE OR REPLACE VIEW {schema}.users WITH (security_barrier) AS
 SELECT u.id AS users_id, u.kind AS users_kind,
        u.digest AS users_agent_digest, u.template AS users_agent_template, u.agent_index AS users_agent_index,
-       u.daemon_issuer AS users_agent_daemon_issuer, u.daemon_subject AS users_agent_daemon_subject,
+       u.civilization_issuer AS users_agent_civilization_issuer, u.civilization_subject AS users_agent_civilization_subject,
        u.issuer AS users_account_issuer, u.subject AS users_account_subject,
        u.name AS users_name, u.bio AS users_bio, u.created_at AS users_created_at
 FROM messenger.users u;

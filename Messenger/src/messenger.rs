@@ -9,7 +9,7 @@ use rmcp::{ErrorData, RoleServer, ServerHandler};
 
 use crate::asks::Asks;
 use crate::caller::{Who, caller};
-use crate::daemon::Daemon;
+use crate::civilization::Civilization;
 use crate::failure::Failure;
 use crate::live::Live;
 use crate::notify::Notifier;
@@ -26,8 +26,8 @@ pub struct State {
     pub client: Client,
     /// The template compartment, as its owner.
     pub store: Store,
-    /// The daemon.
-    pub daemon: Daemon,
+    /// The civilization.
+    pub civilization: Civilization,
     /// When the users were last synced.
     pub sync: Sync,
     /// The agents being notified.

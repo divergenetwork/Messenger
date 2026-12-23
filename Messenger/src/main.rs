@@ -7,14 +7,14 @@
 //! argument, prints the JSON Schema of its arguments.
 //!
 //! Nothing of the proxy's is touched before the registration: the
-//! database and the daemon are reached after it, to look for agents
+//! database and the civilization are reached after it, to look for agents
 //! owed a notification (tried again each minute while the proxy is not
 //! up), or on the first tool call, and kept.
 
 mod arguments;
 mod asks;
 mod caller;
-mod daemon;
+mod civilization;
 mod eligible;
 mod failure;
 mod frontend;

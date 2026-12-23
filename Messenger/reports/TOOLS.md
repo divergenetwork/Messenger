@@ -11,7 +11,7 @@ something, and names users and groups by the `users_id` and
 
 ## Who calls
 
-A **user** is an agent or an account. An agent calls through the daemon
+A **user** is an agent or an account. An agent calls through the civilization
 as itself (`agents connect`, or its own MCP session); an account calls
 with `tools connect`. A tool is refused: it uses Messenger only through
 an agent, as that agent. A caller that is not a user is refused too,
@@ -30,7 +30,7 @@ is a role of the compartment's own, made with nothing but the right to
 connect. Messenger keeps the real data as `admin`, in the schema
 `messenger`, and runs each caller's `sql_query` on a connection as that
 caller's own role, which may read four views showing only what that
-caller may see, under the tables' names, and nothing else. A daemon
+caller may see, under the tables' names, and nothing else. A civilization
 before Diverge's fix of 2026-12-17 sends such a role's connection to a
 database named as the role, which does not exist, so `sql_query` fails
 there.
@@ -45,7 +45,7 @@ there.
   its four views, and nothing else.
 - **The connections** are the caller's own, at most 4, kept open and
   each closed after 5 minutes unused (`src/readers.rs`): making one
-  crosses the proxy, the provider and the daemon, a round trip each
+  crosses the proxy, the provider and the civilization, a round trip each
   that may cross the internet. Each is set as it is made:
   `search_path` is the caller's schema, every transaction is
   read-only, and a statement still running after 5 minutes is killed.
@@ -59,7 +59,7 @@ there.
 
 ## The sync
 
-Messenger keeps `users` in step with the daemon, lazily: a tool call
+Messenger keeps `users` in step with the civilization, lazily: a tool call
 starts the sync beside it, without waiting for it, where 60 seconds
 (`sync::INTERVAL`) have passed since the last one began, and nothing
 is watched or held open in between. A caller that is not yet a user
@@ -79,12 +79,12 @@ A sync reads three things at once:
 - **An account is a user** while it is an administrator, or holds a
   role with a grant over tools whose actions include `connect`,
   `frontend` or `api` and whose `within` is `any` or a filter Messenger
-  passes. The filter is tested as the daemon tests it
+  passes. The filter is tested as the civilization tests it
   (`src/eligible.rs`), except that `in_use` is ignored, so Messenger
   stopping changes no one's standing.
 - **A new user** gets a new `users_id`. An agent's digest is taken from
   another agent of its template where the store has one, and asked of
-  the daemon only otherwise. An agent is its template and index, an
+  the civilization only otherwise. An agent is its template and index, an
   account its issuer and subject.
 - **A user the sync does not find** is removed only when a second
   read, run straight away, does not find it either; if that read fails,
@@ -97,7 +97,7 @@ A sync reads three things at once:
 
 Only agents are notified; an account sees what is unread with
 `sql_query`. Messenger tells an agent it has unread messages, as a chat message
-through the daemon: `<Messenger>
+through the civilization: `<Messenger>
 You have <n> unread messages
 </Messenger>`,
 `1 unread message` for one. It holds `message` over the attached agents
@@ -127,7 +127,7 @@ the same for everyone, and two routes that act for the caller.
 | `POST /frontend/call/<tool>` | one tool, run exactly as an MCP call is (`messenger::serve`): the body is its arguments, a JSON object; the answer is its result, or `{"error": …}` with 400, 403, 404, 415 or 503 |
 | `GET /frontend/events` | the stream, `text/event-stream`, for as long as it is open |
 
-- **The caller is the `diverge.network` header**, which the daemon sets
+- **The caller is the `diverge.network` header**, which the civilization sets
   on every request in place of any the browser sent
   (`caller::from_headers`). The page names no one. A tool or a public
   caller is refused as it is over MCP.

@@ -1,8 +1,8 @@
 //! Each user's own connections, as its own role, kept open for its
 //! queries.
 //!
-//! The database is the daemon's, and a connection to it is made through
-//! the proxy, the provider and the daemon, each step a round trip that
+//! The database is the civilization's, and a connection to it is made through
+//! the proxy, the provider and the civilization, each step a round trip that
 //! may cross the internet: made for every query, the making is most of
 //! the query's time. So each user has a few, made when first needed and
 //! kept.

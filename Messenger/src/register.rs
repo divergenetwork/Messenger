@@ -1,5 +1,5 @@
 //! `POST /register`: the registration, once, and what Messenger asks
-//! of the daemon.
+//! of the civilization.
 
 use std::sync::{Arc, OnceLock};
 
@@ -8,7 +8,7 @@ use axum::extract::State as Shared;
 use axum::http::StatusCode;
 use diverge_sdk::container_proxy::inside::register::request::Request;
 use diverge_sdk::container_proxy::inside::register::response::Response;
-use diverge_sdk::daemon::{key, reference};
+use diverge_sdk::civilization::{key, reference};
 use diverge_sdk::shared::containers::request::Which;
 use diverge_sdk::shared::permission::{Grant, Reach, accounts, agents, agents_templates, roles, tools};
 use serde_json::{Value, json};
@@ -28,12 +28,12 @@ pub fn registered() -> Option<&'static Request> {
     REGISTERED.get()
 }
 
-/// Messenger itself, as a request of the daemon names it.
+/// Messenger itself, as a request of the civilization names it.
 pub fn own(registered: &Request) -> reference::Tool {
     reference::Tool { template: registered.template.clone(), owner: reference::Owner::Template }
 }
 
-/// What Messenger asks of the daemon:
+/// What Messenger asks of the civilization:
 ///
 /// 1. `get` over itself, whose record lists the agents that have it,
 ///    and is what an account's grants are tested against.
@@ -41,7 +41,7 @@ pub fn own(registered: &Request) -> reference::Tool {
 ///    images' digests.
 /// 3. `message` over those agents, to notify them of what they have
 ///    unread. An agent an account holds is messaged over the connect
-///    its daemon holds, which no grant judges.
+///    its civilization holds, which no grant judges.
 /// 4. `list` over every role, whose grants and holders say which
 ///    accounts may use Messenger, and over every account, which says
 ///    which are administrators; and over the agents accounts hold, for

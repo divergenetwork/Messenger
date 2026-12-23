@@ -3,8 +3,8 @@
 //!
 //! The rules:
 //!
-//! 1. **The caller is the daemon's to say, on every request**: the
-//!    header `diverge.network`, which the daemon sets in place of any
+//! 1. **The caller is the civilization's to say, on every request**: the
+//!    header `diverge.network`, which the civilization sets in place of any
 //!    the browser sent ([`caller::from_headers`]). The page says nothing
 //!    of who it is, and nothing it sends is read for it.
 //! 2. **The page is static**: three files, the same for everyone, with
@@ -72,7 +72,7 @@ fn failed(failure: &Failure) -> Response {
     let status = match failure {
         Failure::Caller(_) | Failure::Unlisted(_) => StatusCode::FORBIDDEN,
         Failure::Parameters(_) | Failure::Refused(_) | Failure::Query(_) => StatusCode::BAD_REQUEST,
-        Failure::Unregistered | Failure::Daemon(_) | Failure::Store(_) => StatusCode::SERVICE_UNAVAILABLE,
+        Failure::Unregistered | Failure::Civilization(_) | Failure::Store(_) => StatusCode::SERVICE_UNAVAILABLE,
     };
     (status, [(header::CACHE_CONTROL, "no-store")], axum::Json(json!({ "error": failure.to_string() }))).into_response()
 }

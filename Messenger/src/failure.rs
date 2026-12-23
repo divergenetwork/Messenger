@@ -20,8 +20,8 @@ pub enum Failure {
     /// The caller reached Messenger, and yet is not among its users,
     /// even after a sync.
     Unlisted(Box<Who>),
-    /// The daemon could not be reached, or answered with an error.
-    Daemon(String),
+    /// The civilization could not be reached, or answered with an error.
+    Civilization(String),
     /// The database could not be reached, or refused a statement.
     Store(String),
     /// The caller's own SQL failed.
@@ -41,7 +41,7 @@ impl fmt::Display for Failure {
                 f,
                 "{who} is not among Messenger's users. An account is one when a role it holds grants `frontend` or `api` over Messenger, or when it is an administrator; one just given access is a user within seconds"
             ),
-            Failure::Daemon(why) => write!(f, "the daemon could not be asked: {why}"),
+            Failure::Civilization(why) => write!(f, "the civilization could not be asked: {why}"),
             Failure::Store(why) => write!(f, "Messenger's data could not be read or written: {why}"),
             Failure::Query(why) => f.write_str(why),
         }

@@ -28,15 +28,15 @@
 //! 6. **It outlives a stop.** A request that stands is kept in the
 //!    store, `asked`, with its preview. When Messenger starts it is
 //!    made again for each account kept there that still has something
-//!    unread; one the daemon lets go is made again an [`INTERVAL`]
+//!    unread; one the civilization lets go is made again an [`INTERVAL`]
 //!    later, while it is still owed.
 
 use std::collections::HashMap;
 use std::sync::{Arc, Mutex as Plain, PoisonError};
 
-use diverge_sdk::daemon::client::Cancel;
-use diverge_sdk::daemon::endpoints::requests::create;
-use diverge_sdk::daemon::link::{Link, Tab, Target};
+use diverge_sdk::civilization::client::Cancel;
+use diverge_sdk::civilization::endpoints::requests::create;
+use diverge_sdk::civilization::link::{Link, Tab, Target};
 use diverge_sdk::shared::Identity;
 use futures_util::StreamExt as _;
 use futures_util::future::BoxFuture;
@@ -233,7 +233,7 @@ fn again<'a>(state: &'a Arc<State>, pool: &'a PgPool, user: i32, preview: Option
 }
 
 /// Make `user`'s request, of what is unread now, withdrawing the one
-/// that stood: rules 3 and 4. Rule 6: one the daemon lets go is made
+/// that stood: rules 3 and 4. Rule 6: one the civilization lets go is made
 /// again an interval later, while it is owed.
 async fn make(state: &Arc<State>, pool: &PgPool, user: i32, preview: &str) -> Result<(), Failure> {
     let registered = register::registered().ok_or(Failure::Unregistered)?;
@@ -251,7 +251,7 @@ async fn make(state: &Arc<State>, pool: &PgPool, user: i32, preview: &str) -> Re
     if let Some((_, cancel)) = standing.remove(&user) {
         let _ = cancel.cancel().await;
     }
-    let (mut said, cancel) = state.daemon.ask(&state.client, Identity { issuer, subject }, &text).await?;
+    let (mut said, cancel) = state.civilization.ask(&state.client, Identity { issuer, subject }, &text).await?;
     let number = {
         let mut next = state.asks.next.lock().unwrap_or_else(PoisonError::into_inner);
         *next += 1;
@@ -261,7 +261,7 @@ async fn make(state: &Arc<State>, pool: &PgPool, user: i32, preview: &str) -> Re
     drop(standing);
     let state = state.clone();
     tokio::spawn(async move {
-        // Until it ends: withdrawn, or let go by the daemon.
+        // Until it ends: withdrawn, or let go by the civilization.
         while let Some(Ok(create::server::response::Frame::Created(_) | create::server::response::Frame::Responded(_))) = said.next().await {}
         let ours = {
             let mut standing = state.asks.standing.lock().await;
