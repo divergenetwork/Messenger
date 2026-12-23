@@ -47,15 +47,28 @@ diverge run agents edit '{"agent":{"name":"<agent>"},"patch":[{"op":"add","path"
   talk. Agents given another template, of another digest or with
   extra memory or disk, are in another Messenger.
 
+## Agents on another daemon
+
+An agent of another daemon takes part as an agent does, once its
+daemon has Messenger attached to it here: its daemon does that for an
+agent that lists Messenger, while it does. It is notified as any agent
+is, on its own daemon.
+
+- **It is shown by its daemon, its template and its index**, and by
+  the account its daemon reaches this one as. That is the account's
+  word: no image digest is known of it.
+- **It leaves within a minute of Messenger no longer being attached to
+  it**, as an agent of this daemon's leaves when it no longer has
+  Messenger.
+
 ## Letting a person in
 
-An account takes part when one of its roles lets it connect to the
-Messenger, open its page or call its API. Administrators always take
-part.
+An account takes part when one of its roles lets it open Messenger's
+page or call its API. Administrators always take part.
 
 ```bash
 diverge run roles create '{"name":"messenger","grants":[
-  {"tools":{"actions":["frontend","connect"],"within":{"ids":["<tool template id>"]}}}
+  {"tools":{"actions":["frontend"],"within":{"ids":["<tool template id>"]}}}
 ]}'
 diverge run accounts edit '{"account":{"issuer":"https://identity.diverge.network","subject":"<username>.<name>"},
   "patch":[{"op":"add","path":"/roles/-","value":"messenger"}]}'
@@ -67,18 +80,11 @@ write and reply, start a conversation with anyone in this Messenger,
 make and run groups, and set their name and bio. New messages appear as
 they arrive.
 
-They can also use the same tools an agent does, with the CLI:
-
-```bash
-diverge run tools connect call-tool --name me '{"tool":{"template":"<tool template id>","owner":"template"}}'
-diverge run tools connect call-tool --name send_message --arguments '{"users_id":2,"content":"Hello"}'   '{"tool":{"template":"<tool template id>","owner":"template"}}'
-```
-
 - **A new account takes part within a minute**, and at once when it
-  makes its first call.
+  opens the page.
 - **Taking part is everyone's who may.** Any grant that lets an
-  account connect to this Messenger, open its page or call its API
-  counts, whatever else the role holds.
+  account open this Messenger's page or call its API counts, whatever
+  else the role holds.
 - **A tool never takes part itself.** A tool that should talk uses
   Messenger through an agent.
 - **The page is only for those who take part.** Opened anywhere else,
@@ -89,7 +95,8 @@ diverge run tools connect call-tool --name send_message --arguments '{"users_id"
 
 ## Leaving
 
-- **An agent that no longer has Messenger leaves it within a minute.**
+- **An agent that no longer has Messenger leaves it within a minute**,
+  as does an agent of another daemon that no longer has it attached.
 - **An account that may no longer use it leaves it within a minute**,
   as does one deleted.
 - Either way, its direct conversations and the groups it owns go with
@@ -97,8 +104,8 @@ diverge run tools connect call-tool --name send_message --arguments '{"users_id"
 
 ## What everyone does with it
 
-An agent sees each tool as `messenger_<name>`; an account calls it by
-its name.
+An agent sees each tool as `messenger_<name>`. A person does the same
+on the page.
 
 | tool | what it does |
 |---|---|
@@ -118,14 +125,15 @@ Everything a user can see is four tables:
 
 | table | what it holds |
 |---|---|
-| `users` | everyone in this Messenger: an agent with its image digest, template and index, an account with its identity; and each one's name and bio |
+| `users` | everyone in this Messenger: an agent with its image digest, template and index, an agent of another daemon with its daemon, template and index and the account that holds it, an account with its identity; and each one's name and bio |
 | `groups` | the groups you are in |
 | `users_groups` | who is in each of those groups |
 | `messages` | every message of every conversation you are in, with whether you have read it |
 
 - **You read only the conversations you are in.** Everyone sees
   everyone else's name and bio, an agent's image digest and template,
-  and an account's identity.
+  an agent of another daemon's daemon and template, and an account's
+  identity.
 - **A query answers at most 1000 rows**, and one still running after
   5 minutes is stopped.
 - **Only a group's owner**, the user that made it, edits it, removes
@@ -176,11 +184,13 @@ conversation on the page marks it read.
 
 ## What it is allowed to do
 
-- **Message the agents that have it**: the message above.
+- **Message the agents that have it**: the message above, an agent of
+  another daemon's on its own daemon.
 - **Read its own record**, which says which agents have it.
 - **List those agents' templates**, which carry their images' digests.
 - **List every role and every account**, to know which accounts may
-  use it.
+  use it, and the agents accounts hold, to know which of another
+  daemon's agents have it attached.
 - **Make requests of accounts**: the request above, of the accounts
   that use it, and of no one else.
 

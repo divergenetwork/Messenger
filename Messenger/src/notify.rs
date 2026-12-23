@@ -26,8 +26,9 @@
 //!    starts one for every agent the store says is owed a notification.
 //! 5. **A message sent kicks its recipients' workers**, and a kick that
 //!    finds a worker running tells it to look again before it stops.
-//! 6. **Agents alone are notified.** An account has no conversation to
-//!    put one into; it is asked instead: see [`asks`](crate::asks). A kick for
+//! 6. **Agents alone are notified**, an account's agents among them,
+//!    each on its own daemon. An account has no conversation to put one
+//!    into; it is asked instead: see [`asks`](crate::asks). A kick for
 //!    an account ends at once: the store owes it nothing.
 
 use std::collections::HashMap;
@@ -35,6 +36,11 @@ use std::sync::{Arc, Mutex};
 use std::time::{Duration, Instant};
 
 use diverge_sdk::daemon::reference;
+use diverge_sdk::shared::Identity;
+use diverge_sdk::shared::mcp::attestation::AccountAgent;
+
+use crate::caller::Held;
+use crate::daemon::To;
 
 use crate::messenger::State;
 use crate::register;
@@ -139,7 +145,13 @@ async fn work(state: Arc<State>, agent: i32) {
             continue;
         }
         attempted = Some(Instant::now());
-        let to = reference::Agent::TemplateIndex { template: pending.template.clone(), index: pending.index as u64 };
+        let to = match &pending.held {
+            None => To::Here(reference::Agent::TemplateIndex { template: pending.template.clone(), index: pending.index as u64 }),
+            Some((issuer, subject, daemon_issuer, daemon_subject)) => To::Held(Held {
+                account: Identity { issuer: issuer.clone(), subject: subject.clone() },
+                agent: AccountAgent { daemon_issuer: daemon_issuer.clone(), daemon_subject: daemon_subject.clone(), template: pending.template.clone(), index: pending.index as u64 },
+            }),
+        };
         match state.daemon.message(&state.client, to, &text(pending.unread)).await {
             Ok(()) => {
                 let recorded = match state.store.pool(&state.client).await {

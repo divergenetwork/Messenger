@@ -1,5 +1,6 @@
 //! The sync: Messenger's users, into the store. A user is an agent
-//! that has Messenger, or an account allowed to use it: see
+//! that has Messenger, an agent an account holds with Messenger
+//! attached, or an account allowed to use it: see
 //! [`daemon::Users`](crate::daemon::Users).
 //!
 //! The rules:
@@ -35,7 +36,7 @@ use diverge_sdk::container_proxy::inside::register::request::Request;
 use diverge_sdk::shared::Identity;
 use sqlx::PgPool;
 
-use crate::caller::{Agent, Who};
+use crate::caller::{Agent, Held, Who};
 use crate::daemon::Users;
 use crate::failure::Failure;
 use crate::live::Change;
@@ -113,14 +114,14 @@ impl Sync {
                 return Ok(self.remember(who, me));
             }
             if !self.may_force(who) {
-                return Err(Failure::Unlisted(who.clone()));
+                return Err(Failure::Unlisted(Box::new(who.clone())));
             }
             if let Ok(mut last) = self.last.lock() {
                 *last = Some(Instant::now());
             }
             sync(state, registered).await?;
         }
-        let me = id(state, who).await?.ok_or_else(|| Failure::Unlisted(who.clone()))?;
+        let me = id(state, who).await?.ok_or_else(|| Failure::Unlisted(Box::new(who.clone())))?;
         Ok(self.remember(who, me))
     }
 
@@ -168,6 +169,19 @@ async fn id(state: &State, who: &Who) -> Result<Option<i32>, Failure> {
                 .fetch_optional(pool)
                 .await?
         }
+        Who::AccountAgent(held) => {
+            sqlx::query_scalar(
+                "SELECT id FROM messenger.users WHERE kind = 'account_agent' AND issuer = $1 AND subject = $2 AND daemon_issuer = $3 AND daemon_subject = $4 AND template = $5 AND agent_index = $6",
+            )
+            .bind(&held.account.issuer)
+            .bind(&held.account.subject)
+            .bind(&held.agent.daemon_issuer)
+            .bind(&held.agent.daemon_subject)
+            .bind(&held.agent.template)
+            .bind(held.agent.index as i64)
+            .fetch_optional(pool)
+            .await?
+        }
         Who::Account(identity) => {
             sqlx::query_scalar("SELECT id FROM messenger.users WHERE kind = 'account' AND issuer = $1 AND subject = $2")
                 .bind(&identity.issuer)
@@ -179,15 +193,19 @@ async fn id(state: &State, who: &Who) -> Result<Option<i32>, Failure> {
 }
 
 /// A row of `messenger.users`, as [`stored`] reads it.
-type Row = (i32, String, Option<String>, Option<i64>, Option<String>, Option<String>);
+type Row = (i32, String, Option<String>, Option<i64>, Option<String>, Option<String>, Option<String>, Option<String>);
 
 /// Every user the store holds, by id.
 async fn stored(pool: &PgPool) -> Result<Vec<(i32, Who)>, Failure> {
-    let rows: Vec<Row> = sqlx::query_as("SELECT id, kind, template, agent_index, issuer, subject FROM messenger.users").fetch_all(pool).await?;
+    let rows: Vec<Row> = sqlx::query_as("SELECT id, kind, template, agent_index, issuer, subject, daemon_issuer, daemon_subject FROM messenger.users").fetch_all(pool).await?;
     rows.into_iter()
-        .map(|(id, kind, template, index, issuer, subject)| match (kind.as_str(), template, index, issuer, subject) {
-            ("agent", Some(template), Some(index), None, None) => Ok((id, Who::Agent(Agent { template, index }))),
-            ("account", None, None, Some(issuer), Some(subject)) => Ok((id, Who::Account(Identity { issuer, subject }))),
+        .map(|(id, kind, template, index, issuer, subject, daemon_issuer, daemon_subject)| match (kind.as_str(), template, index, issuer, subject, daemon_issuer, daemon_subject) {
+            ("agent", Some(template), Some(index), None, None, None, None) => Ok((id, Who::Agent(Agent { template, index }))),
+            ("account_agent", Some(template), Some(index), Some(issuer), Some(subject), Some(daemon_issuer), Some(daemon_subject)) => Ok((
+                id,
+                Who::AccountAgent(Held { account: Identity { issuer, subject }, agent: diverge_sdk::shared::mcp::attestation::AccountAgent { daemon_issuer, daemon_subject, template, index: index as u64 } }),
+            )),
+            ("account", None, None, Some(issuer), Some(subject), None, None) => Ok((id, Who::Account(Identity { issuer, subject }))),
             _ => Err(Failure::Store(format!("the user {id} is of no kind Messenger knows"))),
         })
         .collect()
@@ -199,6 +217,7 @@ fn missing(stored: &[(i32, Who)], read: &Users) -> BTreeSet<i32> {
         .iter()
         .filter(|(_, who)| match who {
             Who::Agent(agent) => !read.agents.contains(agent),
+            Who::AccountAgent(held) => !read.account_agents.contains(held),
             Who::Account(identity) => !read.accounts.contains(identity),
         })
         .map(|(id, _)| *id)
@@ -214,12 +233,14 @@ fn confirmed(first: BTreeSet<i32>, second: Option<BTreeSet<i32>>) -> BTreeSet<i3
     }
 }
 
-/// The agents and the accounts read that the store does not hold.
-fn new(stored: &[(i32, Who)], read: &Users) -> (Vec<Agent>, Vec<Identity>) {
-    let held: BTreeSet<&Who> = stored.iter().map(|(_, who)| who).collect();
-    let agents = read.agents.iter().filter(|agent| !held.contains(&Who::Agent((*agent).clone()))).cloned().collect();
-    let accounts = read.accounts.iter().filter(|identity| !held.contains(&Who::Account((*identity).clone()))).cloned().collect();
-    (agents, accounts)
+/// The agents, the accounts' agents and the accounts read that the
+/// store does not hold.
+fn new(stored: &[(i32, Who)], read: &Users) -> (Vec<Agent>, Vec<Held>, Vec<Identity>) {
+    let kept: BTreeSet<&Who> = stored.iter().map(|(_, who)| who).collect();
+    let agents = read.agents.iter().filter(|agent| !kept.contains(&Who::Agent((*agent).clone()))).cloned().collect();
+    let held = read.account_agents.iter().filter(|held| !kept.contains(&Who::AccountAgent((*held).clone()))).cloned().collect();
+    let accounts = read.accounts.iter().filter(|identity| !kept.contains(&Who::Account((*identity).clone()))).cloned().collect();
+    (agents, held, accounts)
 }
 
 /// The digest of each new agent's template: the store's, where it
@@ -265,7 +286,7 @@ async fn sync(state: &State, registered: &Request) -> Result<(), Failure> {
         removed = confirmed(removed, second);
     }
     // Rule 4.
-    let (agents, accounts) = new(&stored, &read);
+    let (agents, held, accounts) = new(&stored, &read);
     let agents = digests(state, pool, agents).await?;
     let templates: Vec<&str> = agents.iter().map(|(agent, _)| agent.template.as_str()).collect();
     let indices: Vec<i64> = agents.iter().map(|(agent, _)| agent.index).collect();
@@ -287,6 +308,28 @@ async fn sync(state: &State, registered: &Request) -> Result<(), Failure> {
         .bind(&templates)
         .bind(&indices)
         .bind(&digests)
+        .execute(&mut *transaction)
+        .await?;
+    }
+    // An account's agent has no digest: this daemon knows nothing of it
+    // but the four members its account states.
+    if !held.is_empty() {
+        let column = |read: fn(&Held) -> String| held.iter().map(read).collect::<Vec<String>>();
+        let indices: Vec<i64> = held.iter().map(|held| held.agent.index as i64).collect();
+        sqlx::query(
+            "INSERT INTO messenger.users (kind, issuer, subject, daemon_issuer, daemon_subject, template, agent_index) \
+             SELECT 'account_agent', l.issuer, l.subject, l.daemon_issuer, l.daemon_subject, l.template, l.agent_index \
+             FROM UNNEST($1::text[], $2::text[], $3::text[], $4::text[], $5::text[], $6::bigint[]) AS l (issuer, subject, daemon_issuer, daemon_subject, template, agent_index) \
+             WHERE NOT EXISTS (SELECT 1 FROM messenger.users u WHERE u.kind = 'account_agent' AND u.issuer = l.issuer AND u.subject = l.subject \
+                 AND u.daemon_issuer = l.daemon_issuer AND u.daemon_subject = l.daemon_subject AND u.template = l.template AND u.agent_index = l.agent_index) \
+             ON CONFLICT (issuer, subject, daemon_issuer, daemon_subject, template, agent_index) WHERE kind = 'account_agent' DO NOTHING",
+        )
+        .bind(column(|held| held.account.issuer.clone()))
+        .bind(column(|held| held.account.subject.clone()))
+        .bind(column(|held| held.agent.daemon_issuer.clone()))
+        .bind(column(|held| held.agent.daemon_subject.clone()))
+        .bind(column(|held| held.agent.template.clone()))
+        .bind(&indices)
         .execute(&mut *transaction)
         .await?;
     }
@@ -312,7 +355,7 @@ async fn sync(state: &State, registered: &Request) -> Result<(), Failure> {
         state.asks.forget(&removed).await;
     }
     transaction.commit().await?;
-    if !agents.is_empty() || !accounts.is_empty() || !removed.is_empty() {
+    if !agents.is_empty() || !held.is_empty() || !accounts.is_empty() || !removed.is_empty() {
         state.live.tell(Change::Users);
     }
     Ok(())
@@ -330,36 +373,50 @@ mod tests {
         Identity { issuer: "https://identity.diverge.network".to_string(), subject: subject.to_string() }
     }
 
+    fn held(index: u64) -> Held {
+        Held {
+            account: account("ronald.daemon-b"),
+            agent: diverge_sdk::shared::mcp::attestation::AccountAgent { daemon_issuer: "https://identity.diverge.network".to_string(), daemon_subject: "ronald.daemon-b".to_string(), template: "t".to_string(), index },
+        }
+    }
+
     fn read(agents: &[i64], accounts: &[&str]) -> Users {
-        Users { agents: agents.iter().map(|index| agent(*index)).collect(), accounts: accounts.iter().map(|subject| account(subject)).collect() }
+        read_held(agents, &[], accounts)
+    }
+
+    fn read_held(agents: &[i64], held_ones: &[u64], accounts: &[&str]) -> Users {
+        Users { agents: agents.iter().map(|index| agent(*index)).collect(), account_agents: held_ones.iter().map(|index| held(*index)).collect(), accounts: accounts.iter().map(|subject| account(subject)).collect() }
     }
 
     fn stored() -> Vec<(i32, Who)> {
-        vec![(1, Who::Agent(agent(0))), (2, Who::Agent(agent(1))), (3, Who::Account(account("ronald.a"))), (4, Who::Account(account("ronald.b")))]
+        vec![(1, Who::Agent(agent(0))), (2, Who::Agent(agent(1))), (3, Who::Account(account("ronald.a"))), (4, Who::Account(account("ronald.b"))), (5, Who::AccountAgent(held(0)))]
     }
 
     #[test]
     fn the_new_are_those_the_store_lacks() {
-        let (agents, accounts) = new(&stored(), &read(&[0, 1, 2], &["ronald.a", "ronald.c"]));
+        let (agents, held_ones, accounts) = new(&stored(), &read_held(&[0, 1, 2], &[0, 1], &["ronald.a", "ronald.c"]));
         assert_eq!(agents, vec![agent(2)]);
+        assert_eq!(held_ones, vec![held(1)]);
         assert_eq!(accounts, vec![account("ronald.c")]);
     }
 
     #[test]
-    fn the_missing_are_those_not_read_of_either_kind() {
-        assert_eq!(missing(&stored(), &read(&[0], &["ronald.b"])), BTreeSet::from([2, 3]));
-        assert_eq!(missing(&stored(), &read(&[0, 1], &["ronald.a", "ronald.b"])), BTreeSet::new());
+    fn the_missing_are_those_not_read_of_any_kind() {
+        assert_eq!(missing(&stored(), &read_held(&[0], &[0], &["ronald.b"])), BTreeSet::from([2, 3]));
+        assert_eq!(missing(&stored(), &read_held(&[0, 1], &[0], &["ronald.a", "ronald.b"])), BTreeSet::new());
+        // An account's agent detached is missing, whatever its account is.
+        assert_eq!(missing(&stored(), &read(&[0, 1], &["ronald.a", "ronald.b", "ronald.daemon-b"])), BTreeSet::from([5]));
     }
 
     #[test]
     fn an_empty_read_misses_everyone() {
-        assert_eq!(missing(&stored(), &read(&[], &[])), BTreeSet::from([1, 2, 3, 4]));
+        assert_eq!(missing(&stored(), &read(&[], &[])), BTreeSet::from([1, 2, 3, 4, 5]));
     }
 
     #[test]
     fn removed_only_when_the_second_read_agrees() {
-        let first = missing(&stored(), &read(&[0], &["ronald.b"]));
-        let second = missing(&stored(), &read(&[0, 1], &["ronald.b"]));
+        let first = missing(&stored(), &read_held(&[0], &[0], &["ronald.b"]));
+        let second = missing(&stored(), &read_held(&[0, 1], &[0], &["ronald.b"]));
         assert_eq!(confirmed(first, Some(second)), BTreeSet::from([3]));
     }
 

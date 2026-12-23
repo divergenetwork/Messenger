@@ -19,7 +19,7 @@ use futures_util::StreamExt as _;
 use rmcp::model::ContentBlock;
 use tokio::sync::Mutex;
 
-use crate::caller::Agent;
+use crate::caller::{Agent, Held};
 use crate::eligible;
 use crate::failure::Failure;
 use crate::register;
@@ -29,9 +29,20 @@ use crate::register;
 pub struct Users {
     /// Every agent that has Messenger.
     pub agents: BTreeSet<Agent>,
+    /// Every agent an account holds with Messenger attached.
+    pub account_agents: BTreeSet<Held>,
     /// Every account allowed to use it: each that holds a role whose
     /// grants make it a user, and each administrator.
     pub accounts: BTreeSet<Identity>,
+}
+
+/// Whom a message is for: an agent of this daemon's, or one an account
+/// holds.
+pub enum To {
+    /// An agent of this daemon's.
+    Here(reference::Agent),
+    /// An agent an account holds.
+    Held(Held),
 }
 
 /// The connection to the daemon: dialled on first use, kept, and
@@ -71,15 +82,22 @@ impl Daemon {
 
     /// Send the agent `text` as a chat message, unwatched: `Ok` once
     /// the daemon says its program has it, which may be a whole start
-    /// away. Anything else is the failure, said.
-    pub async fn message(&self, client: &Client, agent: reference::Agent, text: &str) -> Result<(), Failure> {
+    /// away. Anything else is the failure, said. An agent of this
+    /// daemon's is named by its template and index; one an account holds
+    /// by its four members, beside the account.
+    pub async fn message(&self, client: &Client, to: To, text: &str) -> Result<(), Failure> {
         let handle = self.handle(client).await?;
-        let request = message::client::request::Frame { agent, message: message::client::request::Message::Chat { content: vec![ContentBlock::text(text)] }, watch: None, relay: None };
+        let (agent, account) = match to {
+            To::Here(agent) => (message::client::request::Recipient::Here(agent), None),
+            To::Held(held) => (message::client::request::Recipient::Held(held.agent), Some(message::client::request::Account { identity: held.account })),
+        };
+        let request = message::client::request::Frame { agent, account, message: message::client::request::Message::Chat { content: vec![ContentBlock::text(text)] }, watch: None, relay: None };
         match message::client::execute::execute(&handle, &request).await {
             Ok(message::server::response::Frame::Delivered) => Ok(()),
             Ok(message::server::response::Frame::Forbidden) => Err(Failure::Daemon("the daemon does not let Messenger message that agent".to_string())),
             Ok(message::server::response::Frame::Error(error)) => Err(Failure::Daemon(error.0.to_string())),
             Ok(message::server::response::Frame::NoChat) => Err(Failure::Daemon("the agent's image takes no chat message".to_string())),
+            Ok(message::server::response::Frame::NotConnected) => Err(Failure::Daemon("the agent's daemon holds no connect to Messenger for it now".to_string())),
             Ok(other) => Err(Failure::Daemon(format!("the message was not delivered: {other:?}"))),
             Err(error) => {
                 self.forget().await;
@@ -124,11 +142,11 @@ impl Daemon {
     }
 }
 
-/// Messenger's users: the agents its own record lists, the accounts
-/// holding a role whose grants reach that record, and the
-/// administrators.
+/// Messenger's users: the agents its own record lists, the agents
+/// accounts hold with it attached, the accounts holding a role whose
+/// grants reach that record, and the administrators.
 async fn users(handle: &Handle, registered: &Request) -> Result<Users, Failure> {
-    let (messenger, roles, admins) = tokio::try_join!(own(handle, registered), roles(handle), admins(handle))?;
+    let (messenger, held, roles, admins) = tokio::try_join!(own(handle, registered), held(handle, &registered.template), roles(handle), admins(handle))?;
     let agents = messenger.agents.iter().map(|attached| Agent { template: attached.agent.template.clone(), index: attached.agent.index as i64 }).collect();
     let mut accounts = admins;
     for role in roles {
@@ -136,7 +154,34 @@ async fn users(handle: &Handle, registered: &Request) -> Result<Users, Failure> 
             accounts.extend(role.accounts);
         }
     }
-    Ok(Users { agents, accounts })
+    Ok(Users { agents, account_agents: held, accounts })
+}
+
+/// Every agent an account holds with Messenger, of `template`, attached.
+async fn held(handle: &Handle, template: &str) -> Result<BTreeSet<Held>, Failure> {
+    use accounts::agents::list::server::response::Frame;
+    let request = accounts::agents::list::client::request::Frame {
+        filter: accounts::agents::list::client::request::Filter { tools: vec![template.to_string()], ..Default::default() },
+        count: None,
+        relay: None,
+    };
+    let (mut stream, cancel) = accounts::agents::list::client::execute::execute(handle, &request).await.map_err(|error| Failure::Daemon(error.to_string()))?;
+    let mut held = BTreeSet::new();
+    let outcome = loop {
+        match stream.next().await {
+            Some(Ok(Frame::Added(agent))) => {
+                held.insert(Held { account: agent.identity, agent: agent.agent });
+            }
+            Some(Ok(Frame::Listed)) => break Ok(held),
+            Some(Ok(Frame::Forbidden)) => break Err(Failure::Daemon("the daemon does not let Messenger list the agents accounts hold".to_string())),
+            Some(Ok(Frame::Error(error))) => break Err(Failure::Daemon(error.0.to_string())),
+            Some(Ok(Frame::Changed(_) | Frame::Removed(_))) => {}
+            Some(Err(error)) => break Err(Failure::Daemon(error.to_string())),
+            None => break Err(Failure::Daemon("the list of the agents accounts hold ended before it was whole".to_string())),
+        }
+    };
+    let _ = cancel.cancel().await;
+    outcome
 }
 
 /// Messenger's own record.

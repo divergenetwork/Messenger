@@ -262,7 +262,7 @@ async fn make(state: &Arc<State>, pool: &PgPool, user: i32, preview: &str) -> Re
     let state = state.clone();
     tokio::spawn(async move {
         // Until it ends: withdrawn, or let go by the daemon.
-        while let Some(Ok(create::server::response::Frame::Created(_) | create::server::response::Frame::Delivered(_) | create::server::response::Frame::Responded(_))) = said.next().await {}
+        while let Some(Ok(create::server::response::Frame::Created(_) | create::server::response::Frame::Responded(_))) = said.next().await {}
         let ours = {
             let mut standing = state.asks.standing.lock().await;
             let ours = standing.get(&user).is_some_and(|(at, _)| *at == number);

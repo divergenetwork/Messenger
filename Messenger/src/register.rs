@@ -40,10 +40,12 @@ pub fn own(registered: &Request) -> reference::Tool {
 /// 2. `list` over the templates of those agents, which carry their
 ///    images' digests.
 /// 3. `message` over those agents, to notify them of what they have
-///    unread.
+///    unread. An agent an account holds is messaged over the connect
+///    its daemon holds, which no grant judges.
 /// 4. `list` over every role, whose grants and holders say which
 ///    accounts may use Messenger, and over every account, which says
-///    which are administrators.
+///    which are administrators; and over the agents accounts hold, for
+///    those with Messenger attached, which use it as agents do.
 /// 5. `request` over accounts, to tell those that use it what they
 ///    have unread: see [`asks`](crate::asks).
 fn permissions() -> Vec<Grant> {
@@ -52,7 +54,7 @@ fn permissions() -> Vec<Grant> {
         Grant::Tools(tools::Permission::Over { actions: vec![tools::Over::Get], within: tools::Within::Itself }),
         Grant::AgentsTemplates(agents_templates::Permission::Over { actions: vec![agents_templates::Over::List], within: agents_templates::Within::Attached }),
         Grant::Roles(roles::Permission::Over { actions: vec![roles::Over::List], within: Reach::Any }),
-        Grant::Accounts(accounts::Permission::Over { actions: vec![accounts::Over::List, accounts::Over::Request], within: Reach::Any }),
+        Grant::Accounts(accounts::Permission::Over { actions: vec![accounts::Over::List, accounts::Over::Request, accounts::Over::AgentsList], within: Reach::Any }),
     ]
 }
 

@@ -2,10 +2,12 @@
 //!
 //! The rules:
 //!
-//! 1. **A grant over tools that reaches Messenger** with `connect`,
-//!    `frontend` or `api` among its actions makes the account a user:
-//!    what the daemon asks of an account that connects to Messenger,
-//!    opens its page or calls its API.
+//! 1. **A grant over tools that reaches Messenger** with `frontend` or
+//!    `api` among its actions makes the account a user: what the daemon
+//!    asks of an account that opens Messenger's page or calls its API.
+//!    `connect` does not: a connect is always for an agent the account
+//!    holds, which is a user of its own while Messenger is attached to
+//!    it, and makes its account none.
 //! 2. **It reaches Messenger** by `within: "any"`, or by a filter
 //!    Messenger's own record passes, as the daemon tests it: [`test`]
 //!    is `diverge-daemon/src/judge/filter/tools.rs`'s, but for rule 3.
@@ -22,7 +24,7 @@ use diverge_sdk::daemon::{key, reference};
 use diverge_sdk::shared::permission::tools::Owner;
 
 /// The actions any one of which makes a user: rule 1.
-const ACTIONS: [Over; 3] = [Over::Connect, Over::Frontend, Over::Api];
+const ACTIONS: [Over; 2] = [Over::Frontend, Over::Api];
 
 /// Whether any of the grants makes its holder a user of Messenger, whose
 /// own record is `messenger`: rules 1 and 2.
@@ -115,14 +117,13 @@ mod tests {
         reaches(&[grant], &messenger())
     }
 
-    /// Whether a `connect` grant within the filter makes a user.
+    /// Whether a `frontend` grant within the filter makes a user.
     fn within(filter: Value) -> bool {
-        user(json!({"tools": {"actions": ["connect"], "within": filter}}))
+        user(json!({"tools": {"actions": ["frontend"], "within": filter}}))
     }
 
     #[test]
-    fn any_of_the_three_actions_within_any() {
-        assert!(user(json!({"tools": {"actions": ["connect"], "within": "any"}})));
+    fn either_action_within_any() {
         assert!(user(json!({"tools": {"actions": ["frontend"], "within": "any"}})));
         assert!(user(json!({"tools": {"actions": ["get", "api"], "within": "any"}})));
     }
@@ -130,6 +131,8 @@ mod tests {
     #[test]
     fn no_other_action() {
         assert!(!user(json!({"tools": {"actions": ["get", "list", "logs", "exec"], "within": "any"}})));
+        // A connect is for an agent the account holds, never for the account.
+        assert!(!user(json!({"tools": {"actions": ["connect"], "within": "any"}})));
     }
 
     #[test]
@@ -217,7 +220,7 @@ mod tests {
     #[test]
     fn one_grant_of_several_is_enough() {
         let grants: Vec<Grant> = serde_json::from_value(json!([
-            {"tools": {"actions": ["connect"], "within": {"ids": [OTHER]}}},
+            {"tools": {"actions": ["frontend"], "within": {"ids": [OTHER]}}},
             {"tools": {"actions": ["api"], "within": {"ids": [MESSENGER]}}}
         ]))
         .expect("the grants parse");

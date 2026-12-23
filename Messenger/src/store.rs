@@ -4,11 +4,14 @@
 //! [`views`](crate::views). The store is the schema `messenger`, which
 //! no user's role may use.
 //!
-//! - `users`: one row per user, of one of two kinds. An `agent` is one
-//!   that has Messenger, by its template and index, with its image's
-//!   digest. An `account` is one allowed to use Messenger, by its
-//!   identity. An id is never given twice: a removed user's id stays
-//!   reserved.
+//! - `users`: one row per user, of one of three kinds. An `agent` is
+//!   one that has Messenger, by its template and index, with its
+//!   image's digest. An `account_agent` is one an account holds with
+//!   Messenger attached, by the account's identity, and the identity of
+//!   the agent's daemon and its template and index there: the account's
+//!   word, with no digest. An `account` is one allowed to use
+//!   Messenger, by its identity. An id is never given twice: a removed
+//!   user's id stays reserved.
 //! - `groups`, and `members`, a row per member of each.
 //! - `messages`: a direct message by its two users, `low` < `high`; a
 //!   group message by its group. `number` counts each conversation's
@@ -18,7 +21,8 @@
 //! - `notified`: when the last notification delivered to each agent
 //!   counted its unread messages. It is the clock of
 //!   [`notify`](crate::notify), and what it reads again after a
-//!   restart. Only agents are notified.
+//!   restart. Only agents are notified, an account's agents among
+//!   them.
 //! - `asked`: the accounts a request stands for, each with the preview
 //!   it shows: what [`asks`](crate::asks) makes again after a restart.
 //!
@@ -43,22 +47,30 @@ CREATE SCHEMA IF NOT EXISTS messenger;
 
 CREATE TABLE IF NOT EXISTS messenger.users (
     id          INTEGER     GENERATED ALWAYS AS IDENTITY PRIMARY KEY,
-    kind        TEXT        NOT NULL CHECK (kind IN ('agent', 'account')),
+    kind        TEXT        NOT NULL CHECK (kind IN ('agent', 'account_agent', 'account')),
     template    TEXT,
     agent_index BIGINT,
     digest      TEXT,
     issuer      TEXT,
     subject     TEXT,
+    daemon_issuer  TEXT,
+    daemon_subject TEXT,
     name        TEXT,
     bio         TEXT,
     created_at  TIMESTAMPTZ NOT NULL DEFAULT clock_timestamp(),
     views       INTEGER     NOT NULL DEFAULT 0,
     CONSTRAINT users_agent_columns CHECK (kind <> 'agent' OR (
-        template IS NOT NULL AND agent_index IS NOT NULL AND digest IS NOT NULL AND issuer IS NULL AND subject IS NULL)),
+        template IS NOT NULL AND agent_index IS NOT NULL AND digest IS NOT NULL AND issuer IS NULL AND subject IS NULL
+        AND daemon_issuer IS NULL AND daemon_subject IS NULL)),
+    CONSTRAINT users_account_agent_columns CHECK (kind <> 'account_agent' OR (
+        template IS NOT NULL AND agent_index IS NOT NULL AND digest IS NULL AND issuer IS NOT NULL AND subject IS NOT NULL
+        AND daemon_issuer IS NOT NULL AND daemon_subject IS NOT NULL)),
     CONSTRAINT users_account_columns CHECK (kind <> 'account' OR (
-        issuer IS NOT NULL AND subject IS NOT NULL AND template IS NULL AND agent_index IS NULL AND digest IS NULL))
+        issuer IS NOT NULL AND subject IS NOT NULL AND template IS NULL AND agent_index IS NULL AND digest IS NULL
+        AND daemon_issuer IS NULL AND daemon_subject IS NULL))
 );
 CREATE UNIQUE INDEX IF NOT EXISTS users_agent ON messenger.users (template, agent_index) WHERE kind = 'agent';
+CREATE UNIQUE INDEX IF NOT EXISTS users_account_agent ON messenger.users (issuer, subject, daemon_issuer, daemon_subject, template, agent_index) WHERE kind = 'account_agent';
 CREATE UNIQUE INDEX IF NOT EXISTS users_account ON messenger.users (issuer, subject) WHERE kind = 'account';
 
 CREATE TABLE IF NOT EXISTS messenger.groups (
@@ -115,7 +127,7 @@ CREATE TABLE IF NOT EXISTS messenger.asked (
 
 /// What a user is called, as the page calls it, in SQL: `{u}` is
 /// replaced with the alias of `messenger.users`.
-pub const NAME: &str = "COALESCE({u}.name, CASE WHEN {u}.kind = 'agent' THEN 'Agent ' || {u}.agent_index ELSE {u}.subject END)";
+pub const NAME: &str = "COALESCE({u}.name, CASE WHEN {u}.kind IN ('agent', 'account_agent') THEN 'Agent ' || {u}.agent_index ELSE {u}.subject END)";
 
 /// The unread messages of the user `user` names, a column or a
 /// parameter: sent by another, in its direct conversations or its
@@ -140,6 +152,10 @@ pub struct Pending {
     pub template: String,
     /// Its index.
     pub index: i64,
+    /// For an agent an account holds: the account, and the agent's
+    /// daemon, each an issuer and a subject. None for an agent of this
+    /// daemon's.
+    pub held: Option<(String, String, String, String)>,
     /// How many messages it has unread.
     pub unread: i64,
     /// Whether any of them was created after the last notification
@@ -154,21 +170,28 @@ pub struct Pending {
 }
 
 /// What the agent is owed, or `None` where it is gone, or is no agent:
-/// only agents are notified.
+/// only agents are notified, an account's agents among them.
 pub async fn pending(pool: &PgPool, agent: i32, interval: Duration) -> Result<Option<Pending>, Failure> {
     let statement = format!(
         "WITH unread AS ({}) \
-         SELECT a.template, a.agent_index, \
+         SELECT a.template, a.agent_index, a.issuer, a.subject, a.daemon_issuer, a.daemon_subject, \
                 (SELECT COUNT(*) FROM unread) AS unread, \
                 EXISTS (SELECT 1 FROM unread WHERE created_at > COALESCE(n.counted, '-infinity')) AS new, \
                 COALESCE(GREATEST(EXTRACT(EPOCH FROM (n.counted + make_interval(secs => $2) - clock_timestamp())), 0), 0)::float8 AS wait, \
                 clock_timestamp()::text AS now \
          FROM messenger.users a LEFT JOIN messenger.notified n ON n.user_id = a.id \
-         WHERE a.id = $1 AND a.kind = 'agent'",
+         WHERE a.id = $1 AND a.kind IN ('agent', 'account_agent')",
         unread("$1")
     );
-    let row: Option<(String, i64, i64, bool, f64, String)> = sqlx::query_as(AssertSqlSafe(statement)).bind(agent).bind(interval.as_secs_f64()).fetch_optional(pool).await?;
-    Ok(row.map(|(template, index, unread, new, wait, now)| Pending { template, index, unread, new, wait, now }))
+    type Row = (String, i64, Option<String>, Option<String>, Option<String>, Option<String>, i64, bool, f64, String);
+    let row: Option<Row> = sqlx::query_as(AssertSqlSafe(statement)).bind(agent).bind(interval.as_secs_f64()).fetch_optional(pool).await?;
+    Ok(row.map(|(template, index, issuer, subject, daemon_issuer, daemon_subject, unread, new, wait, now)| {
+        let held = match (issuer, subject, daemon_issuer, daemon_subject) {
+            (Some(issuer), Some(subject), Some(daemon_issuer), Some(daemon_subject)) => Some((issuer, subject, daemon_issuer, daemon_subject)),
+            _ => None,
+        };
+        Pending { template, index, held, unread, new, wait, now }
+    }))
 }
 
 /// Every agent owed a notification: one with an unread message created
@@ -176,7 +199,7 @@ pub async fn pending(pool: &PgPool, agent: i32, interval: Duration) -> Result<Op
 pub async fn owed(pool: &PgPool) -> Result<Vec<i32>, Failure> {
     let statement = format!(
         "SELECT a.id FROM messenger.users a LEFT JOIN messenger.notified n ON n.user_id = a.id \
-         WHERE a.kind = 'agent' \
+         WHERE a.kind IN ('agent', 'account_agent') \
            AND EXISTS (SELECT 1 FROM ({}) AS u WHERE u.created_at > COALESCE(n.counted, '-infinity'))",
         unread("a.id")
     );
