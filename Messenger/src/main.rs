@@ -73,8 +73,7 @@ fn schema() {
 }
 
 /// The MCP sessions, which never time out: a session lasts as long as
-/// its caller keeps it, an account's `tools connect` as much as an
-/// agent's.
+/// its caller keeps it.
 fn sessions() -> Arc<LocalSessionManager> {
     let mut sessions = LocalSessionManager::default();
     sessions.session_config.keep_alive = None;

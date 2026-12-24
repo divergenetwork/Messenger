@@ -1,11 +1,10 @@
-//! Who is calling: the agent, the account's agent or the account the
-//! civilization attested.
+//! Who is calling: the agent or the account the civilization attested.
 
 use std::fmt;
 
 use diverge_sdk::shared::Identity;
 use axum::http::HeaderMap;
-use diverge_sdk::shared::mcp::attestation::{self, AccountAgent, Caller};
+use diverge_sdk::shared::mcp::attestation::{self, Caller};
 use rmcp::model::MetaObject;
 
 use crate::failure::Failure;
@@ -19,27 +18,12 @@ pub struct Agent {
     pub index: i64,
 }
 
-/// An agent an account holds: the account, and the agent by the four
-/// members its civilization states, which are the account's word.
-#[derive(Debug, Clone, PartialEq, Eq, Hash, PartialOrd, Ord)]
-pub struct Held {
-    /// The account that holds it.
-    pub account: Identity,
-    /// The agent: its civilization, and its template and index there.
-    pub agent: AccountAgent,
-}
-
-/// A user, as the civilization names it: an agent that has Messenger, an
-/// agent an account holds with Messenger attached, or an account
-/// allowed to use it.
+/// A user, as the civilization names it: an agent that has Messenger, or an
+/// account allowed to use it.
 #[derive(Debug, Clone, PartialEq, Eq, Hash, PartialOrd, Ord)]
 pub enum Who {
-    /// An agent, calling from its container or as itself through
-    /// `agents connect`.
+    /// An agent that has Messenger.
     Agent(Agent),
-    /// An agent an account holds, calling through a `tools connect` for
-    /// it.
-    AccountAgent(Held),
     /// An account, on the page or through the API.
     Account(Identity),
 }
@@ -48,7 +32,6 @@ impl fmt::Display for Who {
     fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
         match self {
             Who::Agent(agent) => write!(f, "the agent {} of the template {}", agent.index, agent.template),
-            Who::AccountAgent(held) => write!(f, "the agent {} of the template {} of the civilization {}, held by the account {}", held.agent.index, held.agent.template, held.agent.civilization(), held.account),
             Who::Account(identity) => write!(f, "the account {identity}"),
         }
     }
@@ -75,9 +58,8 @@ pub fn from_headers(headers: &HeaderMap) -> Result<Who, Failure> {
 fn who(caller: Caller) -> Result<Who, Failure> {
     match caller {
         Caller::Agent(agent) => Ok(Who::Agent(Agent { template: agent.key.template, index: agent.key.index as i64 })),
-        Caller::Client { identity, agent: Some(agent), .. } => Ok(Who::AccountAgent(Held { account: identity, agent })),
-        Caller::Client { identity, agent: None, .. } => Ok(Who::Account(identity)),
-        Caller::Tool { .. } => Err(Failure::Caller("a tool is calling, and a tool uses Messenger only through an agent, with `agents connect`".to_string())),
+        Caller::Client { identity, .. } => Ok(Who::Account(identity)),
+        Caller::Tool { .. } => Err(Failure::Caller("a tool is calling, and a tool uses Messenger only through an agent".to_string())),
         Caller::Public { .. } => Err(Failure::Caller("the public is calling, which Messenger never serves".to_string())),
     }
 }
@@ -96,13 +78,6 @@ mod tests {
     fn an_account_is_its_identity() {
         let who = attested(json!({"kind": "client", "identity": {"issuer": "https://identity.diverge.network", "subject": "ronald.admin"}, "scope": "00000000-0000-4000-8000-000000000000"}));
         assert_eq!(who.ok(), Some(Who::Account(Identity { issuer: "https://identity.diverge.network".to_string(), subject: "ronald.admin".to_string() })));
-    }
-
-    #[test]
-    fn an_accounts_agent_is_a_user_of_its_own() {
-        let who = attested(json!({"kind": "client", "identity": {"issuer": "https://identity.diverge.network", "subject": "ronald.civilization-b"}, "scope": "00000000-0000-4000-8000-000000000000", "agent": {"civilization_issuer": "https://identity.diverge.network", "civilization_subject": "ronald.civilization-b", "template": "9f2c", "index": 4}}));
-        let Ok(Who::AccountAgent(held)) = who else { panic!("{who:?}") };
-        assert_eq!((held.account.subject.as_str(), held.agent.template.as_str(), held.agent.index), ("ronald.civilization-b", "9f2c", 4));
     }
 
     #[test]

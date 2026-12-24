@@ -1,6 +1,6 @@
 //! Each user's four tables: views of the store, in a schema of the
 //! user's own, `u<users_id>`, under the names `schema.sql` gives them.
-//! Agents, accounts' agents and accounts alike.
+//! Agents and accounts alike.
 //!
 //! The rules:
 //!
@@ -24,7 +24,7 @@ use sqlx::{AssertSqlSafe, PgPool};
 use crate::failure::Failure;
 
 /// The version of the views: rule 4.
-pub const VERSION: i32 = 2;
+pub const VERSION: i32 = 1;
 
 /// The name of the user's schema, and of its role.
 pub fn name(me: i32) -> String {
@@ -47,7 +47,6 @@ CREATE SCHEMA IF NOT EXISTS {schema};
 CREATE OR REPLACE VIEW {schema}.users WITH (security_barrier) AS
 SELECT u.id AS users_id, u.kind AS users_kind,
        u.digest AS users_agent_digest, u.template AS users_agent_template, u.agent_index AS users_agent_index,
-       u.civilization_issuer AS users_agent_civilization_issuer, u.civilization_subject AS users_agent_civilization_subject,
        u.issuer AS users_account_issuer, u.subject AS users_account_subject,
        u.name AS users_name, u.bio AS users_bio, u.created_at AS users_created_at
 FROM messenger.users u;

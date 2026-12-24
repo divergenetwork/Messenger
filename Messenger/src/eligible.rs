@@ -5,9 +5,6 @@
 //! 1. **A grant over tools that reaches Messenger** with `frontend` or
 //!    `api` among its actions makes the account a user: what the civilization
 //!    asks of an account that opens Messenger's page or calls its API.
-//!    `connect` does not: a connect is always for an agent the account
-//!    holds, which is a user of its own while Messenger is attached to
-//!    it, and makes its account none.
 //! 2. **It reaches Messenger** by `within: "any"`, or by a filter
 //!    Messenger's own record passes, as the civilization tests it: [`test`]
 //!    is `diverge-civilization/src/judge/filter/tools.rs`'s, but for rule 3.
@@ -49,8 +46,8 @@ fn test(filter: &Filter, tool: &Listed) -> bool {
         && (filter.ids.is_empty() || filter.ids.contains(&tool.id))
         && (filter.owners.is_empty() || filter.owners.iter().any(|wanted| owned_by(&tool.owner, wanted)))
         && (filter.creators.is_empty() || filter.creators.contains(&tool.creator))
-        && (filter.modes.is_empty() || tool.mode.is_some_and(|mode| filter.modes.contains(&mode)))
-        && (filter.scopes.is_empty() || tool.scope.is_some_and(|scope| filter.scopes.contains(&scope)))
+        && (filter.modes.is_empty() || filter.modes.contains(&tool.mode))
+        && (filter.scopes.is_empty() || filter.scopes.contains(&tool.scope))
         && filter.declared.is_none_or(|wanted| tool.agents.iter().any(|attached| attached.declared.is_some()) == wanted)
         && filter.listed.is_none_or(|wanted| tool.agents.iter().any(|attached| attached.listed) == wanted)
         && filter.agents.iter().all(|wanted| tool.agents.iter().any(|attached| attached.agent.name.as_ref() == Some(wanted)))
@@ -61,13 +58,12 @@ fn test(filter: &Filter, tool: &Listed) -> bool {
 }
 
 /// Whether the owner is the one the reference names: an agent by its
-/// name or by its template and index, nobody, or another civilization.
+/// name or by its template and index, or nobody.
 fn owned_by(owner: &key::Owner, reference: &reference::Owner) -> bool {
     match (owner, reference) {
         (key::Owner::Agent(agent), reference::Owner::Agent(reference::Agent::Name { name })) => agent.name.as_ref() == Some(name),
         (key::Owner::Agent(agent), reference::Owner::Agent(reference::Agent::TemplateIndex { template, index })) => &agent.template == template && agent.index == *index,
         (key::Owner::Template, reference::Owner::Template) => true,
-        (key::Owner::Civilization(place), reference::Owner::Civilization(wanted)) => place == wanted,
         _ => false,
     }
 }
@@ -96,6 +92,7 @@ mod tests {
         serde_json::from_value(json!({
             "id": MESSENGER,
             "owner": "template",
+            "template": {"image": {"digest": "sha256:0000000000000000000000000000000000000000000000000000000000000000", "references": []}, "extra_memory": 0, "extra_disk": 0},
             "mode": "lazy",
             "scope": "template",
             "created": "2026-12-01T00:00:00Z",
@@ -131,8 +128,6 @@ mod tests {
     #[test]
     fn no_other_action() {
         assert!(!user(json!({"tools": {"actions": ["get", "list", "logs", "exec"], "within": "any"}})));
-        // A connect is for an agent the account holds, never for the account.
-        assert!(!user(json!({"tools": {"actions": ["connect"], "within": "any"}})));
     }
 
     #[test]

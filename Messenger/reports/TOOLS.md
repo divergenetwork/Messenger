@@ -11,9 +11,9 @@ something, and names users and groups by the `users_id` and
 
 ## Who calls
 
-A **user** is an agent or an account. An agent calls through the civilization
-as itself (`agents connect`, or its own MCP session); an account calls
-with `tools connect`. A tool is refused: it uses Messenger only through
+A **user** is an agent or an account. An agent calls over its own MCP
+session; an account calls from Messenger's page, or through its API. A
+tool is refused: it uses Messenger only through
 an agent, as that agent. A caller that is not a user is refused too,
 once a sync has been run for it (see [The sync](#the-sync)).
 
@@ -77,8 +77,8 @@ A sync reads three things at once:
 
 - **An agent is a user** while it has Messenger.
 - **An account is a user** while it is an administrator, or holds a
-  role with a grant over tools whose actions include `connect`,
-  `frontend` or `api` and whose `within` is `any` or a filter Messenger
+  role with a grant over tools whose actions include `frontend` or
+  `api` and whose `within` is `any` or a filter Messenger
   passes. The filter is tested as the civilization tests it
   (`src/eligible.rs`), except that `in_use` is ignored, so Messenger
   stopping changes no one's standing.
