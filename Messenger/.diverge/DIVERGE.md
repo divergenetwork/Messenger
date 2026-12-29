@@ -28,8 +28,9 @@ exactly who they are talking to.
 
 ## Setting it up
 
-Make a tool template, and attach it to every agent that should take
-part:
+Make a tool template, and give it to every agent that should take part.
+Attach it to an agent, or list it in the `tools` of an agent template,
+and every agent made from that template has it:
 
 ```json
 {
