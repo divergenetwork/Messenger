@@ -11,7 +11,7 @@ use diverge_sdk::container_proxy::inside::Client;
 use diverge_sdk::container_proxy::inside::register::request::Request;
 use diverge_sdk::civilization::endpoints::agents::{message, templates};
 use diverge_sdk::civilization::client::Cancel;
-use diverge_sdk::civilization::endpoints::{accounts, requests, roles, tools};
+use diverge_sdk::civilization::endpoints::{accounts, requests, tools};
 use diverge_sdk::civilization::reference;
 use diverge_sdk::shared::Identity;
 use diverge_sdk::wire::client::handle::Handle;
@@ -29,9 +29,13 @@ use crate::register;
 pub struct Users {
     /// Every agent that has Messenger.
     pub agents: BTreeSet<Agent>,
-    /// Every account allowed to use it: each that holds a role whose
-    /// grants make it a user, and each administrator.
+    /// Every account that takes part: see [`eligible`].
     pub accounts: BTreeSet<Identity>,
+}
+
+/// Why Messenger makes a request, as every one it makes says.
+fn because(why: &str) -> Option<String> {
+    Some(why.to_string())
 }
 
 /// The connection to the civilization: dialled on first use, kept, and
@@ -58,8 +62,8 @@ impl Civilization {
         *self.handle.lock().await = None;
     }
 
-    /// Messenger's users: its own record, the roles and the accounts,
-    /// read at once. Any of the three failing fails the whole.
+    /// Messenger's users: its own record and the accounts, read at
+    /// once. Either failing fails the whole.
     pub async fn users(&self, client: &Client, registered: &Request) -> Result<Users, Failure> {
         let handle = self.handle(client).await?;
         let outcome = users(&handle, registered).await;
@@ -74,10 +78,12 @@ impl Civilization {
     /// away. Anything else is the failure, said.
     pub async fn message(&self, client: &Client, agent: reference::Agent, text: &str) -> Result<(), Failure> {
         let handle = self.handle(client).await?;
-        let request = message::client::request::Frame { agent, message: message::client::request::Message::Chat { content: vec![ContentBlock::text(text)] }, watch: None, relay: None };
+        let request = message::client::request::Frame { agent, message: message::client::request::Message::Chat { content: vec![ContentBlock::text(text)] }, watch: None, justification: because("Telling an agent that it has unread messages in Messenger"), relay: None };
         match message::client::execute::execute(&handle, &request).await {
             Ok(message::server::response::Frame::Delivered) => Ok(()),
-            Ok(message::server::response::Frame::Forbidden) => Err(Failure::Civilization("the civilization does not let Messenger message that agent".to_string())),
+            Ok(message::server::response::Frame::Unauthorized) => Err(unauthorized("message that agent", None)),
+            Ok(message::server::response::Frame::UnauthorizedWithMessage(why)) => Err(unauthorized("message that agent", Some(why))),
+            Ok(message::server::response::Frame::UnauthorizedWithError(error)) => Err(unauthorized("message that agent", Some(error.0.to_string()))),
             Ok(message::server::response::Frame::Error(error)) => Err(Failure::Civilization(error.0.to_string())),
             Ok(message::server::response::Frame::NoChat) => Err(Failure::Civilization("the agent's image takes no chat message".to_string())),
             Ok(other) => Err(Failure::Civilization(format!("the message was not delivered: {other:?}"))),
@@ -96,6 +102,7 @@ impl Civilization {
             request: vec![ContentBlock::text(text)],
             respondable: false,
             to: requests::create::client::request::To::Only(requests::create::client::request::Only { accounts: vec![account], ..Default::default() }),
+            justification: because("Telling an account that it has unread messages in Messenger"),
             relay: None,
         };
         let handle = self.handle(client).await?;
@@ -124,70 +131,52 @@ impl Civilization {
     }
 }
 
-/// Messenger's users: the agents its own record lists, the accounts
-/// holding a role whose grants reach that record, and the
-/// administrators.
+/// Messenger's users: the agents its own record lists, and the accounts
+/// [`eligible`] says are.
 async fn users(handle: &Handle, registered: &Request) -> Result<Users, Failure> {
-    let (messenger, roles, admins) = tokio::try_join!(own(handle, registered), roles(handle), admins(handle))?;
-    let agents = messenger.agents.iter().map(|attached| Agent { template: attached.agent.template.clone(), index: attached.agent.index as i64 }).collect();
-    let mut accounts = admins;
-    for role in roles {
-        if eligible::reaches(&role.grants, &messenger) {
-            accounts.extend(role.accounts);
-        }
-    }
+    let (messenger, accounts) = tokio::try_join!(own(handle, registered), accounts(handle))?;
+    let agents = messenger.agents.into_iter().map(|agent| Agent { template: agent.template, index: agent.index as i64 }).collect();
     Ok(Users { agents, accounts })
+}
+
+/// A request the civilization did not authorize: what it was for, and
+/// what was said of it, if anything was.
+fn unauthorized(what: &str, why: Option<String>) -> Failure {
+    let why = why.map(|why| format!(": {why}")).unwrap_or_default();
+    Failure::Civilization(format!("the authorizer of Messenger's template does not let it {what}{why}"))
 }
 
 /// Messenger's own record.
 async fn own(handle: &Handle, registered: &Request) -> Result<tools::list::server::response::Listed, Failure> {
-    let request = tools::get::client::request::Frame { tool: register::own(registered), arguments: false, relay: None };
+    let request = tools::get::client::request::Frame { tool: register::own(registered), arguments: false, justification: because("Reading which agents have Messenger, since those take part in it"), relay: None };
     match tools::get::client::execute::execute(handle, &request).await {
         Ok(tools::get::server::response::Frame::Found(found)) => Ok(found),
         Ok(tools::get::server::response::Frame::NotFound) => Err(Failure::Civilization("the civilization has no record of Messenger".to_string())),
-        Ok(tools::get::server::response::Frame::Forbidden) => Err(Failure::Civilization("the civilization does not let Messenger read its own record".to_string())),
+        Ok(tools::get::server::response::Frame::Unauthorized) => Err(unauthorized("read its own record", None)),
+        Ok(tools::get::server::response::Frame::UnauthorizedWithMessage(why)) => Err(unauthorized("read its own record", Some(why))),
+        Ok(tools::get::server::response::Frame::UnauthorizedWithError(error)) => Err(unauthorized("read its own record", Some(error.0.to_string()))),
         Ok(tools::get::server::response::Frame::Error(error)) => Err(Failure::Civilization(error.0.to_string())),
         Err(error) => Err(Failure::Civilization(error.to_string())),
     }
 }
 
-/// Every role, with its grants and the accounts holding it.
-async fn roles(handle: &Handle) -> Result<Vec<roles::list::server::response::Role>, Failure> {
-    use roles::list::server::response::Frame;
-    let request = roles::list::client::request::Frame::default();
-    let (mut stream, cancel) = roles::list::client::execute::execute(handle, &request).await.map_err(|error| Failure::Civilization(error.to_string()))?;
-    let mut roles = Vec::new();
-    let outcome = loop {
-        match stream.next().await {
-            Some(Ok(Frame::Added(role))) => roles.push(role),
-            Some(Ok(Frame::Listed)) => break Ok(roles),
-            Some(Ok(Frame::Forbidden)) => break Err(Failure::Civilization("the civilization does not let Messenger list the roles".to_string())),
-            Some(Ok(Frame::Error(error))) => break Err(Failure::Civilization(error.0.to_string())),
-            Some(Ok(Frame::Changed(_) | Frame::Removed(_))) => {}
-            Some(Err(error)) => break Err(Failure::Civilization(error.to_string())),
-            None => break Err(Failure::Civilization("the list of roles ended before it was whole".to_string())),
-        }
-    };
-    let _ = cancel.cancel().await;
-    outcome
-}
-
-/// Every administrator: an identity the civilization's configuration names
-/// that no account is, which holds every grant.
-async fn admins(handle: &Handle) -> Result<BTreeSet<Identity>, Failure> {
+/// Every account that is one of Messenger's users.
+async fn accounts(handle: &Handle) -> Result<BTreeSet<Identity>, Failure> {
     use accounts::list::server::response::Frame;
-    let request = accounts::list::client::request::Frame::default();
+    let request = accounts::list::client::request::Frame { justification: because("Finding the accounts that take part in Messenger"), ..Default::default() };
     let (mut stream, cancel) = accounts::list::client::execute::execute(handle, &request).await.map_err(|error| Failure::Civilization(error.to_string()))?;
-    let mut admins = BTreeSet::new();
+    let mut users = BTreeSet::new();
     let outcome = loop {
         match stream.next().await {
             Some(Ok(Frame::Added(account))) => {
-                if account.admin {
-                    admins.insert(account.identity);
+                if eligible::uses(&account) {
+                    users.insert(account.identity);
                 }
             }
-            Some(Ok(Frame::Listed)) => break Ok(admins),
-            Some(Ok(Frame::Forbidden)) => break Err(Failure::Civilization("the civilization does not let Messenger list the accounts".to_string())),
+            Some(Ok(Frame::Listed)) => break Ok(users),
+            Some(Ok(Frame::Unauthorized)) => break Err(unauthorized("list the accounts", None)),
+            Some(Ok(Frame::UnauthorizedWithMessage(why))) => break Err(unauthorized("list the accounts", Some(why))),
+            Some(Ok(Frame::UnauthorizedWithError(error))) => break Err(unauthorized("list the accounts", Some(error.0.to_string()))),
             Some(Ok(Frame::Error(error))) => break Err(Failure::Civilization(error.0.to_string())),
             Some(Ok(Frame::Changed(_) | Frame::Removed(_))) => {}
             Some(Err(error)) => break Err(Failure::Civilization(error.to_string())),
@@ -200,7 +189,7 @@ async fn admins(handle: &Handle) -> Result<BTreeSet<Identity>, Failure> {
 
 /// The image digest of each template listed, by id.
 async fn digests(handle: &Handle, ids: Vec<String>) -> Result<HashMap<String, String>, Failure> {
-    let request = templates::list::client::request::Frame { filter: templates::list::client::request::Filter { ids, ..Default::default() }, arguments: false, count: None, relay: None };
+    let request = templates::list::client::request::Frame { filter: templates::list::client::request::Filter { ids, ..Default::default() }, arguments: false, count: None, justification: because("Reading which images the agents in Messenger run, which it shows to everyone in it"), relay: None };
     let (mut stream, cancel) = templates::list::client::execute::execute(handle, &request).await.map_err(|error| Failure::Civilization(error.to_string()))?;
     let mut digests = HashMap::new();
     let outcome = loop {
@@ -209,7 +198,9 @@ async fn digests(handle: &Handle, ids: Vec<String>) -> Result<HashMap<String, St
                 digests.insert(listed.id, listed.template.image.digest);
             }
             Some(Ok(templates::list::server::response::Frame::Listed)) => break Ok(digests),
-            Some(Ok(templates::list::server::response::Frame::Forbidden)) => break Err(Failure::Civilization("the civilization does not let Messenger list its agents' templates".to_string())),
+            Some(Ok(templates::list::server::response::Frame::Unauthorized)) => break Err(unauthorized("list its agents' templates", None)),
+            Some(Ok(templates::list::server::response::Frame::UnauthorizedWithMessage(why))) => break Err(unauthorized("list its agents' templates", Some(why))),
+            Some(Ok(templates::list::server::response::Frame::UnauthorizedWithError(error))) => break Err(unauthorized("list its agents' templates", Some(error.0.to_string()))),
             Some(Ok(templates::list::server::response::Frame::Error(error))) => break Err(Failure::Civilization(error.0.to_string())),
             Some(Ok(templates::list::server::response::Frame::Changed(_) | templates::list::server::response::Frame::Removed(_))) => {}
             Some(Err(error)) => break Err(Failure::Civilization(error.to_string())),

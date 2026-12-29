@@ -67,21 +67,17 @@ waits: the sync runs for it at once, at most once in 10 seconds
 (`sync::FORCED`) for each caller. The notifications wait for a sync
 that is due, so that an agent that has left is owed nothing.
 
-A sync reads three things at once:
+A sync reads two things at once:
 
 | Read | Gives |
 |---|---|
-| Messenger's own record (`tools get`) | the agents that have it, and the facts a grant's filter is tested on |
-| `roles list` | every role's grants and holders |
-| `accounts list` | the administrators |
+| Messenger's own record (`tools get`) | the agents that have it |
+| `accounts list` | every account, its authorizer, and whether it is an administrator |
 
 - **An agent is a user** while it has Messenger.
-- **An account is a user** while it is an administrator, or holds a
-  role with a grant over tools whose actions include `frontend` or
-  `api` and whose `within` is `any` or a filter Messenger
-  passes. The filter is tested as the civilization tests it
-  (`src/eligible.rs`), except that `in_use` is ignored, so Messenger
-  stopping changes no one's standing.
+- **An account is a user** while it is an administrator, or its
+  authorizer is not `"none"` (`src/eligible.rs`). What an authorizer
+  that is a tool would allow cannot be read, so such an account is one.
 - **A new user** gets a new `users_id`. An agent's digest is taken from
   another agent of its template where the store has one, and asked of
   the civilization only otherwise. An agent is its template and index, an
@@ -100,8 +96,7 @@ Only agents are notified; an account sees what is unread with
 through the civilization: `<Messenger>
 You have <n> unread messages
 </Messenger>`,
-`1 unread message` for one. It holds `message` over the attached agents
-for it. See `src/notify.rs`.
+`1 unread message` for one. See `src/notify.rs`.
 
 - **At most one per interval** to an agent, counted from its last
   attempt and from its last delivered notification.

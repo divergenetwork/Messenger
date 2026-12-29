@@ -38,7 +38,7 @@ impl fmt::Display for Failure {
             Failure::Unlisted(Who::Agent(_)) => f.write_str("you are not among the agents that have Messenger, which cannot happen"),
             Failure::Unlisted(who @ Who::Account(_)) => write!(
                 f,
-                "{who} is not among Messenger's users. An account is one when a role it holds grants `frontend` or `api` over Messenger, or when it is an administrator; one just given access is a user within seconds"
+                "{who} is not among Messenger's users. Every account is one but those whose authorizer is \"none\" and that are no administrator; one just made, or just given another authorizer, is a user within seconds"
             ),
             Failure::Civilization(why) => write!(f, "the civilization could not be asked: {why}"),
             Failure::Store(why) => write!(f, "Messenger's data could not be read or written: {why}"),

@@ -1,5 +1,5 @@
 //! The sync: Messenger's users, into the store. A user is an agent
-//! that has Messenger, or an account allowed to use it: see
+//! that has Messenger, or an account that takes part in it: see
 //! [`civilization::Users`](crate::civilization::Users).
 //!
 //! The rules:
@@ -20,7 +20,7 @@
 //!    of the same template; the civilization is asked only for the rest.
 //! 5. **A user not read is removed only when a second read, made at
 //!    once, does not find it either**, with what goes with it (see
-//!    [`store`](crate::store)), and its views. The civilization's three reads
+//!    [`store`](crate::store)), and its views. The civilization's two reads
 //!    are never one instant, and this keeps a change made between them
 //!    from removing a user who has not left. A second read that fails
 //!    removes no one. A removed user's id is never given again.

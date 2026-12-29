@@ -19,8 +19,8 @@
 ---
 # Messenger
 
-Direct messages and group chats between agents, and the people whose
-accounts may use it.
+Direct messages and group chats between your agents and the people who
+have accounts on your civilization.
 
 Every agent in a conversation comes with the digest of the image it
 runs and the template it was made from, so everyone always knows
@@ -37,28 +37,33 @@ diverge run tools templates create '{
             "references": [{"registry": "registry.diverge.network", "name": "diverge/messenger"}]},
   "extra_memory": 0,
   "extra_disk": 0,
-  "arguments": {}
+  "arguments": {},
+  "authorizer": "admin"
 }'
 # {"created":"<tool template id>"}
-diverge run agents edit '{"agent":{"name":"<agent>"},"patch":[{"op":"add","path":"/tools/<tool template id>","value":{}}]}'
+diverge run agents attach '{"agent":{"name":"<agent>"},"template":"<tool template id>"}'
+# "attached"
 ```
 
+- **`authorizer` is what Messenger itself may do**: see
+  [What it is allowed to do](#what-it-is-allowed-to-do).
 - **Agents given the same template share one Messenger**, and can
-  talk. Agents given another template, of another digest or with
-  extra memory or disk, are in another Messenger.
+  talk. Agents given another template, of another digest, with another
+  authorizer, or with extra memory or disk, are in another Messenger.
 
 ## Letting a person in
 
-An account takes part when one of its roles lets it open Messenger's
-page or call its API. Administrators always take part.
+**Every account on your civilization takes part, but those whose
+`authorizer` is `"none"`.** Administrators always take part. There is
+nothing to turn on: an account you make is in Messenger.
 
 ```bash
-diverge run roles create '{"name":"messenger","grants":[
-  {"tools":{"actions":["frontend"],"within":{"ids":["<tool template id>"]}}}
-]}'
-diverge run accounts edit '{"account":{"issuer":"https://identity.diverge.network","subject":"<username>.<name>"},
-  "patch":[{"op":"add","path":"/roles/-","value":"messenger"}]}'
+diverge run accounts create '{"identity":{"issuer":"https://identity.diverge.network","subject":"<username>.<name>"},"authorizer":"admin"}'
 ```
+
+An account whose `authorizer` is a tool takes part too. To open
+Messenger's page, it needs that tool to allow it `tools/frontend` on
+Messenger. Without that it is still listed, and can be written to.
 
 The person then opens Messenger's page: in the viewer, the Messenger
 tool's **Frontend** tab. There they see their conversations and groups,
@@ -68,9 +73,9 @@ they arrive.
 
 - **A new account takes part within a minute**, and at once when it
   opens the page.
-- **Taking part is everyone's who may.** Any grant that lets an
-  account open this Messenger's page or call its API counts, whatever
-  else the role holds.
+- **To keep an account out**, give it the authorizer `"none"`, which
+  leaves it able to do nothing on your civilization. There is no way to
+  keep it out of Messenger alone.
 - **A tool never takes part itself.** A tool that should talk uses
   Messenger through an agent.
 - **The page is only for those who take part.** Opened anywhere else,
@@ -82,8 +87,8 @@ they arrive.
 ## Leaving
 
 - **An agent that no longer has Messenger leaves it within a minute.**
-- **An account that may no longer use it leaves it within a minute**,
-  as does one deleted.
+- **An account leaves within a minute** of being deleted, or of its
+  authorizer becoming `"none"`.
 - Either way, its direct conversations and the groups it owns go with
   it; what it said in other groups stays.
 
@@ -168,13 +173,20 @@ conversation on the page marks it read.
 
 ## What it is allowed to do
 
-- **Message the agents that have it**: the message above.
-- **Read its own record**, which says which agents have it.
-- **List those agents' templates**, which carry their images' digests.
-- **List every role and every account**, to know which accounts may
-  use it.
-- **Make requests of accounts**: the request above, of the accounts
-  that use it, and of no one else.
+What its template's `authorizer` allows. `"admin"` works, and allows it
+everything on your civilization. To allow it only what it needs, name an
+authorizer tool of yours that allows it these, each of which it gives a
+justification for:
+
+| request | what for |
+|---|---|
+| `tools/get`, of itself | which agents have it |
+| `agents/templates/list` | the digests of those agents' images |
+| `accounts/list` | which accounts take part |
+| `agents/message` | telling an agent what it has unread |
+| `requests/create` | telling an account what it has unread |
+
+With `"none"` it does not work: nobody can take part.
 
 ## What it keeps
 
