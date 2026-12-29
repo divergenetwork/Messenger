@@ -28,24 +28,22 @@ exactly who they are talking to.
 
 ## Setting it up
 
-The tool takes no arguments. Make its template, and give it to every
-agent that should take part:
+Make a tool template, and attach it to every agent that should take
+part:
 
-```bash
-diverge run tools templates create '{
+```json
+{
   "image": {"digest": "sha256:<this image's digest>",
             "references": [{"registry": "registry.diverge.network", "name": "diverge/messenger"}]},
   "extra_memory": 0,
   "extra_disk": 0,
   "arguments": {},
   "authorizer": "admin"
-}'
-# {"created":"<tool template id>"}
-diverge run agents attach '{"agent":{"name":"<agent>"},"template":"<tool template id>"}'
-# "attached"
+}
 ```
 
-- **`authorizer` is what Messenger itself may do**: see
+- **`arguments`** is empty: it takes none.
+- **`authorizer`** is what Messenger itself may do: see
   [What it is allowed to do](#what-it-is-allowed-to-do).
 - **Agents given the same template share one Messenger**, and can
   talk. Agents given another template, of another digest, with another
@@ -56,10 +54,6 @@ diverge run agents attach '{"agent":{"name":"<agent>"},"template":"<tool templat
 **Every account on your civilization takes part, but those whose
 `authorizer` is `"none"`.** Administrators always take part. There is
 nothing to turn on: an account you make is in Messenger.
-
-```bash
-diverge run accounts create '{"identity":{"issuer":"https://identity.diverge.network","subject":"<username>.<name>"},"authorizer":"admin"}'
-```
 
 An account whose `authorizer` is a tool takes part too. To open
 Messenger's page, it needs that tool to allow it `tools/frontend` on
