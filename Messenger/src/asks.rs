@@ -30,6 +30,8 @@
 //!    made again for each account kept there that still has something
 //!    unread; one the civilization lets go is made again an [`INTERVAL`]
 //!    later, while it is still owed.
+//! 7. **One the authorizer refuses is not made again**, and is kept no
+//!    longer: only another message that asks makes a request.
 
 use std::collections::HashMap;
 use std::sync::{Arc, Mutex as Plain, PoisonError};
@@ -259,10 +261,15 @@ async fn make(state: &Arc<State>, pool: &PgPool, user: i32, preview: &str) -> Re
     };
     standing.insert(user, (number, cancel));
     drop(standing);
-    let state = state.clone();
+    let (state, preview) = (state.clone(), preview.to_string());
     tokio::spawn(async move {
         // Until it ends: withdrawn, or let go by the civilization.
-        while let Some(Ok(create::server::response::Frame::Created(_) | create::server::response::Frame::Responded(_))) = said.next().await {}
+        let last = loop {
+            match said.next().await {
+                Some(Ok(create::server::response::Frame::Created(_) | create::server::response::Frame::Responded(_))) => {}
+                last => break last,
+            }
+        };
         let ours = {
             let mut standing = state.asks.standing.lock().await;
             let ours = standing.get(&user).is_some_and(|(at, _)| *at == number);
@@ -272,6 +279,16 @@ async fn make(state: &Arc<State>, pool: &PgPool, user: i32, preview: &str) -> Re
             ours
         };
         if !ours {
+            return;
+        }
+        // Rule 7. A message that asked meanwhile has a preview of its own,
+        // and is left kept.
+        if let Some(Ok(create::server::response::Frame::Unauthorized | create::server::response::Frame::UnauthorizedWithMessage(_))) = &last {
+            eprintln!("account {user}'s request was refused, and is not made again: {last:?}");
+            let forgotten = async { sqlx::query("DELETE FROM messenger.asked WHERE user_id = $1 AND preview = $2").bind(user).bind(&preview).execute(state.store.pool(&state.client).await?).await.map_err(Failure::from) }.await;
+            if let Err(failure) = forgotten {
+                eprintln!("account {user}'s request could not be forgotten: {failure}");
+            }
             return;
         }
         tokio::time::sleep(INTERVAL).await;

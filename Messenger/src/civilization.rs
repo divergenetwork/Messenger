@@ -80,13 +80,7 @@ impl Civilization {
         let handle = self.handle(client).await?;
         let request = message::client::request::Frame { agent, message: message::client::request::Message::Chat { content: vec![ContentBlock::text(text)] }, watch: None, justification: because("Telling an agent that it has unread messages in Messenger"), relay: None };
         match message::client::execute::execute(&handle, &request).await {
-            Ok(message::server::response::Frame::Delivered) => Ok(()),
-            Ok(message::server::response::Frame::Unauthorized) => Err(unauthorized("message that agent", None)),
-            Ok(message::server::response::Frame::UnauthorizedWithMessage(why)) => Err(unauthorized("message that agent", Some(why))),
-            Ok(message::server::response::Frame::UnauthorizedWithError(error)) => Err(unauthorized("message that agent", Some(error.0.to_string()))),
-            Ok(message::server::response::Frame::Error(error)) => Err(Failure::Civilization(error.0.to_string())),
-            Ok(message::server::response::Frame::NoChat) => Err(Failure::Civilization("the agent's image takes no chat message".to_string())),
-            Ok(other) => Err(Failure::Civilization(format!("the message was not delivered: {other:?}"))),
+            Ok(answer) => delivered(answer),
             Err(error) => {
                 self.forget().await;
                 Err(Failure::Civilization(error.to_string()))
@@ -143,7 +137,27 @@ async fn users(handle: &Handle, registered: &Request) -> Result<Users, Failure> 
 /// what was said of it, if anything was.
 fn unauthorized(what: &str, why: Option<String>) -> Failure {
     let why = why.map(|why| format!(": {why}")).unwrap_or_default();
-    Failure::Civilization(format!("the authorizer of Messenger's template does not let it {what}{why}"))
+    Failure::Unauthorized(format!("the authorizer of Messenger's template does not let it {what}{why}"))
+}
+
+/// A request the authorizer gave no answer to: a failure, and no refusal.
+fn unanswered(what: &str, error: &str) -> Failure {
+    Failure::Civilization(format!("the authorizer of Messenger's template gave no answer to whether it may {what}: {error}"))
+}
+
+/// Whether a message was delivered to an agent, by the civilization's
+/// answer.
+fn delivered(answer: message::server::response::Frame) -> Result<(), Failure> {
+    use message::server::response::Frame;
+    match answer {
+        Frame::Delivered => Ok(()),
+        Frame::Unauthorized => Err(unauthorized("message that agent", None)),
+        Frame::UnauthorizedWithMessage(why) => Err(unauthorized("message that agent", Some(why))),
+        Frame::UnauthorizedWithError(error) => Err(unanswered("message that agent", &error.0.to_string())),
+        Frame::Error(error) => Err(Failure::Civilization(error.0.to_string())),
+        Frame::NoChat => Err(Failure::Civilization("the agent's image takes no chat message".to_string())),
+        other => Err(Failure::Civilization(format!("the message was not delivered: {other:?}"))),
+    }
 }
 
 /// Messenger's own record.
@@ -154,7 +168,7 @@ async fn own(handle: &Handle, registered: &Request) -> Result<tools::list::serve
         Ok(tools::get::server::response::Frame::NotFound) => Err(Failure::Civilization("the civilization has no record of Messenger".to_string())),
         Ok(tools::get::server::response::Frame::Unauthorized) => Err(unauthorized("read its own record", None)),
         Ok(tools::get::server::response::Frame::UnauthorizedWithMessage(why)) => Err(unauthorized("read its own record", Some(why))),
-        Ok(tools::get::server::response::Frame::UnauthorizedWithError(error)) => Err(unauthorized("read its own record", Some(error.0.to_string()))),
+        Ok(tools::get::server::response::Frame::UnauthorizedWithError(error)) => Err(unanswered("read its own record", &error.0.to_string())),
         Ok(tools::get::server::response::Frame::Error(error)) => Err(Failure::Civilization(error.0.to_string())),
         Err(error) => Err(Failure::Civilization(error.to_string())),
     }
@@ -176,7 +190,7 @@ async fn accounts(handle: &Handle) -> Result<BTreeSet<Identity>, Failure> {
             Some(Ok(Frame::Listed)) => break Ok(users),
             Some(Ok(Frame::Unauthorized)) => break Err(unauthorized("list the accounts", None)),
             Some(Ok(Frame::UnauthorizedWithMessage(why))) => break Err(unauthorized("list the accounts", Some(why))),
-            Some(Ok(Frame::UnauthorizedWithError(error))) => break Err(unauthorized("list the accounts", Some(error.0.to_string()))),
+            Some(Ok(Frame::UnauthorizedWithError(error))) => break Err(unanswered("list the accounts", &error.0.to_string())),
             Some(Ok(Frame::Error(error))) => break Err(Failure::Civilization(error.0.to_string())),
             Some(Ok(Frame::Changed(_) | Frame::Removed(_))) => {}
             Some(Err(error)) => break Err(Failure::Civilization(error.to_string())),
@@ -200,7 +214,7 @@ async fn digests(handle: &Handle, ids: Vec<String>) -> Result<HashMap<String, St
             Some(Ok(templates::list::server::response::Frame::Listed)) => break Ok(digests),
             Some(Ok(templates::list::server::response::Frame::Unauthorized)) => break Err(unauthorized("list its agents' templates", None)),
             Some(Ok(templates::list::server::response::Frame::UnauthorizedWithMessage(why))) => break Err(unauthorized("list its agents' templates", Some(why))),
-            Some(Ok(templates::list::server::response::Frame::UnauthorizedWithError(error))) => break Err(unauthorized("list its agents' templates", Some(error.0.to_string()))),
+            Some(Ok(templates::list::server::response::Frame::UnauthorizedWithError(error))) => break Err(unanswered("list its agents' templates", &error.0.to_string())),
             Some(Ok(templates::list::server::response::Frame::Error(error))) => break Err(Failure::Civilization(error.0.to_string())),
             Some(Ok(templates::list::server::response::Frame::Changed(_) | templates::list::server::response::Frame::Removed(_))) => {}
             Some(Err(error)) => break Err(Failure::Civilization(error.to_string())),
@@ -209,4 +223,20 @@ async fn digests(handle: &Handle, ids: Vec<String>) -> Result<HashMap<String, St
     };
     let _ = cancel.cancel().await;
     outcome
+}
+
+#[cfg(test)]
+mod tests {
+    use message::server::response::Frame;
+
+    use super::*;
+
+    #[test]
+    fn a_clean_refusal_is_told_from_a_failure() {
+        assert!(delivered(Frame::Delivered).is_ok());
+        assert!(matches!(delivered(Frame::Unauthorized), Err(Failure::Unauthorized(_))));
+        assert!(matches!(delivered(Frame::UnauthorizedWithMessage("not you".into())), Err(Failure::Unauthorized(why)) if why.contains("not you")));
+        let error = serde_json::from_value(serde_json::json!("down")).expect("an error");
+        assert!(matches!(delivered(Frame::UnauthorizedWithError(error)), Err(Failure::Civilization(why)) if why.contains("down")));
+    }
 }

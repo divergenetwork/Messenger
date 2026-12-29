@@ -22,6 +22,9 @@ pub enum Failure {
     Unlisted(Who),
     /// The civilization could not be reached, or answered with an error.
     Civilization(String),
+    /// The authorizer of Messenger's template refused a request: it is
+    /// not made again.
+    Unauthorized(String),
     /// The database could not be reached, or refused a statement.
     Store(String),
     /// The caller's own SQL failed.
@@ -41,6 +44,7 @@ impl fmt::Display for Failure {
                 "{who} is not among Messenger's users. Every account is one but those whose authorizer is \"none\" and that are no administrator; one just made, or just given another authorizer, is a user within seconds"
             ),
             Failure::Civilization(why) => write!(f, "the civilization could not be asked: {why}"),
+            Failure::Unauthorized(why) => f.write_str(why),
             Failure::Store(why) => write!(f, "Messenger's data could not be read or written: {why}"),
             Failure::Query(why) => f.write_str(why),
         }

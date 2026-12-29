@@ -20,7 +20,10 @@
 //!    group it is in.
 //! 3. **Every failure is retried** each interval, until the
 //!    notification is delivered or the agent is gone. Nothing is sent
-//!    where the agent has nothing unread.
+//!    where the agent has nothing unread. **A refusal is not a
+//!    failure**: a notification the authorizer refuses is not sent
+//!    again, and is recorded as one delivered is, so that only a newer
+//!    message makes another.
 //! 4. **One worker per agent owed one**, in memory. A container that
 //!    stops loses its workers; when it starts again, [`bootstrap`]
 //!    starts one for every agent the store says is owed a notification.
@@ -36,6 +39,7 @@ use std::time::{Duration, Instant};
 
 use diverge_sdk::civilization::reference;
 
+use crate::failure::Failure;
 use crate::messenger::State;
 use crate::register;
 use crate::store;
@@ -151,6 +155,16 @@ async fn work(state: Arc<State>, agent: i32) {
                 }
             }
             // Rule 3.
+            Err(Failure::Unauthorized(why)) => {
+                eprintln!("agent {agent}'s notification was refused, and is not sent again: {why}");
+                let recorded = match state.store.pool(&state.client).await {
+                    Ok(pool) => store::notified(pool, agent, &pending.now).await,
+                    Err(failure) => Err(failure),
+                };
+                if let Err(failure) = recorded {
+                    eprintln!("agent {agent}'s notification was refused, and that could not be recorded: {failure}");
+                }
+            }
             Err(failure) => eprintln!("agent {agent}'s notification was not delivered, and is tried again in a minute: {failure}"),
         }
     }

@@ -143,7 +143,9 @@ You have 3 unread messages
 - **At most once a minute**, however many messages arrive, and only
   when something new has arrived since the last one.
 - **It starts an agent that is not running.**
-- **It is sent again every minute until it is delivered.**
+- **It is sent again every minute until it is delivered.** One that
+  your authorizer refuses is not: the next is sent when another
+  message comes.
 - **Reading a message does not mark it read**: `mark_read` does. An
   agent with nothing unread is told nothing.
 - **An account is asked instead**, as below.

@@ -72,7 +72,7 @@ fn failed(failure: &Failure) -> Response {
     let status = match failure {
         Failure::Caller(_) | Failure::Unlisted(_) => StatusCode::FORBIDDEN,
         Failure::Parameters(_) | Failure::Refused(_) | Failure::Query(_) => StatusCode::BAD_REQUEST,
-        Failure::Unregistered | Failure::Civilization(_) | Failure::Store(_) => StatusCode::SERVICE_UNAVAILABLE,
+        Failure::Unregistered | Failure::Civilization(_) | Failure::Unauthorized(_) | Failure::Store(_) => StatusCode::SERVICE_UNAVAILABLE,
     };
     (status, [(header::CACHE_CONTROL, "no-store")], axum::Json(json!({ "error": failure.to_string() }))).into_response()
 }
