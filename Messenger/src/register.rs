@@ -2,7 +2,7 @@
 //! the civilization is not said in it: the `authorizer` of its template
 //! decides each request.
 
-use std::sync::{Arc, OnceLock};
+use std::sync::Arc;
 
 use axum::Json;
 use axum::extract::State as Shared;
@@ -11,6 +11,7 @@ use diverge_sdk::container_proxy::inside::register::request::Request;
 use diverge_sdk::civilization::{key, reference};
 use diverge_sdk::shared::containers::request::Which;
 use serde_json::{Value, json};
+use tokio::sync::OnceCell;
 
 use crate::arguments::Arguments;
 use crate::messenger::State;
@@ -20,7 +21,7 @@ use crate::notify;
 /// from it.
 ///
 /// [`role_name`]: diverge_sdk::container_proxy::inside::role_name
-static REGISTERED: OnceLock<Request> = OnceLock::new();
+static REGISTERED: OnceCell<Request> = OnceCell::const_new();
 
 /// The registration, once it has happened.
 pub fn registered() -> Option<&'static Request> {

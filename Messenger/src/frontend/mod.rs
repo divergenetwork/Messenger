@@ -139,7 +139,7 @@ async fn events(State(state): State<Arc<Shared>>, headers: HeaderMap) -> Respons
     let mut heard = state.live.hear();
     let (sent, taken) = mpsc::channel::<Bytes>(16);
     // The person is connected while the stream is open: no request is made of them.
-    let connected = Asks::connected(&state, me);
+    let connected = Asks::connected(&state, me).await;
     tokio::spawn(async move {
         let _connected = connected;
         if sent.send(frame("hello", &json!({ "users_id": me }))).await.is_err() {

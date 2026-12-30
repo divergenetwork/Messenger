@@ -34,6 +34,7 @@ use std::time::{Duration, Instant};
 use diverge_sdk::container_proxy::inside::register::request::Request;
 use diverge_sdk::shared::Identity;
 use sqlx::PgPool;
+use tokio::sync::Mutex;
 
 use crate::caller::{Agent, Who};
 use crate::civilization::Users;
@@ -52,16 +53,16 @@ pub const FORCED: Duration = Duration::from_secs(10);
 /// last forced one, and the ids rule 7 remembers.
 #[derive(Default)]
 pub struct Sync {
-    last: std::sync::Mutex<Option<Instant>>,
-    running: tokio::sync::Mutex<()>,
-    forced: std::sync::Mutex<HashMap<Who, Instant>>,
-    ids: std::sync::Mutex<HashMap<Who, i32>>,
+    last: Mutex<Option<Instant>>,
+    running: Mutex<()>,
+    forced: Mutex<HashMap<Who, Instant>>,
+    ids: Mutex<HashMap<Who, i32>>,
 }
 
 impl Sync {
     /// Whether a sync is due, which it then has begun: rule 1.
-    fn due(&self) -> bool {
-        let Ok(mut last) = self.last.lock() else { return false };
+    async fn due(&self) -> bool {
+        let mut last = self.last.lock().await;
         if last.is_some_and(|last| last.elapsed() < INTERVAL) {
             return false;
         }
@@ -71,8 +72,8 @@ impl Sync {
 
     /// The sync, where it is due, started beside the caller: rules 1,
     /// 2 and 6.
-    pub fn maybe(&self, state: &Arc<State>, registered: &'static Request) {
-        if !self.due() {
+    pub async fn maybe(&self, state: &Arc<State>, registered: &'static Request) {
+        if !self.due().await {
             return;
         }
         let state = Arc::clone(state);
@@ -87,7 +88,7 @@ impl Sync {
     /// The sync, where it is due, waited for: for what runs beside no
     /// caller, as the notifications do, and needs the users current.
     pub async fn maybe_waited(&self, state: &State, registered: &Request) {
-        if !self.due() {
+        if !self.due().await {
             return;
         }
         let _turn = self.running.lock().await;
@@ -99,55 +100,49 @@ impl Sync {
     /// The caller's id, a sync started where it is due: rules 1 to 3,
     /// 6 and 7.
     pub async fn me(&self, state: &Arc<State>, registered: &'static Request, who: &Who) -> Result<i32, Failure> {
-        self.maybe(state, registered);
-        if let Some(me) = self.known(who) {
+        self.maybe(state, registered).await;
+        if let Some(me) = self.known(who).await {
             return Ok(me);
         }
         if let Some(me) = id(state, who).await? {
-            return Ok(self.remember(who, me));
+            return Ok(self.remember(who, me).await);
         }
         // Rule 3.
         {
             let _turn = self.running.lock().await;
             if let Some(me) = id(state, who).await? {
-                return Ok(self.remember(who, me));
+                return Ok(self.remember(who, me).await);
             }
-            if !self.may_force(who) {
+            if !self.may_force(who).await {
                 return Err(Failure::Unlisted(who.clone()));
             }
-            if let Ok(mut last) = self.last.lock() {
-                *last = Some(Instant::now());
-            }
+            *self.last.lock().await = Some(Instant::now());
             sync(state, registered).await?;
         }
         let me = id(state, who).await?.ok_or_else(|| Failure::Unlisted(who.clone()))?;
-        Ok(self.remember(who, me))
+        Ok(self.remember(who, me).await)
     }
 
     /// Rule 7: the caller's id, where it is remembered.
-    fn known(&self, who: &Who) -> Option<i32> {
-        self.ids.lock().ok().and_then(|ids| ids.get(who).copied())
+    async fn known(&self, who: &Who) -> Option<i32> {
+        self.ids.lock().await.get(who).copied()
     }
 
     /// Rule 7: the caller's id, remembered.
-    fn remember(&self, who: &Who, me: i32) -> i32 {
-        if let Ok(mut ids) = self.ids.lock() {
-            ids.insert(who.clone(), me);
-        }
+    async fn remember(&self, who: &Who, me: i32) -> i32 {
+        self.ids.lock().await.insert(who.clone(), me);
         me
     }
 
     /// Rule 7: the removed users' ids, forgotten.
-    pub fn forget(&self, removed: &[i32]) {
-        if let Ok(mut ids) = self.ids.lock() {
-            ids.retain(|_, id| !removed.contains(id));
-        }
+    pub async fn forget(&self, removed: &[i32]) {
+        self.ids.lock().await.retain(|_, id| !removed.contains(id));
     }
 
     /// Whether the caller may force a sync now, which it then has:
     /// rule 3's floor.
-    fn may_force(&self, who: &Who) -> bool {
-        let Ok(mut forced) = self.forced.lock() else { return false };
+    async fn may_force(&self, who: &Who) -> bool {
+        let mut forced = self.forced.lock().await;
         forced.retain(|_, at| at.elapsed() < FORCED);
         if forced.contains_key(who) {
             return false;
@@ -306,9 +301,9 @@ async fn sync(state: &State, registered: &Request) -> Result<(), Failure> {
         let removed: Vec<i32> = sqlx::query_scalar("DELETE FROM messenger.users WHERE id = ANY($1) RETURNING id").bind(&removed).fetch_all(&mut *transaction).await?;
         for &id in &removed {
             sqlx::raw_sql(sqlx::AssertSqlSafe(format!("DROP SCHEMA IF EXISTS u{id} CASCADE"))).execute(&mut *transaction).await?;
-            state.readers.forget(id);
+            state.readers.forget(id).await;
         }
-        state.sync.forget(&removed);
+        state.sync.forget(&removed).await;
         state.asks.forget(&removed).await;
     }
     transaction.commit().await?;
@@ -368,13 +363,13 @@ mod tests {
         assert_eq!(confirmed(BTreeSet::from([1, 2]), None), BTreeSet::new());
     }
 
-    #[test]
-    fn a_caller_forces_a_sync_at_most_once_per_floor() {
+    #[tokio::test]
+    async fn a_caller_forces_a_sync_at_most_once_per_floor() {
         let sync = Sync::default();
         let a = Who::Account(account("ronald.a"));
         let b = Who::Account(account("ronald.b"));
-        assert!(sync.may_force(&a));
-        assert!(!sync.may_force(&a));
-        assert!(sync.may_force(&b));
+        assert!(sync.may_force(&a).await);
+        assert!(!sync.may_force(&a).await);
+        assert!(sync.may_force(&b).await);
     }
 }

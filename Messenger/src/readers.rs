@@ -22,12 +22,12 @@
 //!    longer current, for its role and schema are gone.
 
 use std::collections::{HashMap, HashSet};
-use std::sync::Mutex;
 use std::time::Duration;
 
 use diverge_sdk::container_proxy::inside::{Client, Scope};
 use sqlx::postgres::PgPoolOptions;
 use sqlx::{AssertSqlSafe, PgPool};
+use tokio::sync::Mutex;
 
 use crate::failure::Failure;
 use crate::views;
@@ -50,8 +50,8 @@ pub struct Readers {
 
 impl Readers {
     /// The user's pool: rules 1 and 2.
-    pub fn pool(&self, client: &Client, me: i32) -> Result<PgPool, Failure> {
-        let mut pools = self.pools.lock().map_err(|_| Failure::Store("the pools are poisoned".to_string()))?;
+    pub async fn pool(&self, client: &Client, me: i32) -> Result<PgPool, Failure> {
+        let mut pools = self.pools.lock().await;
         if let Some(pool) = pools.get(&me) {
             return Ok(pool.clone());
         }
@@ -77,23 +77,19 @@ impl Readers {
     }
 
     /// Whether the user's views are current: rule 3.
-    pub fn current(&self, me: i32) -> bool {
-        self.current.lock().is_ok_and(|current| current.contains(&me))
+    pub async fn current(&self, me: i32) -> bool {
+        self.current.lock().await.contains(&me)
     }
 
     /// The user's views are current from now on: rule 3.
-    pub fn made(&self, me: i32) {
-        if let Ok(mut current) = self.current.lock() {
-            current.insert(me);
-        }
+    pub async fn made(&self, me: i32) {
+        self.current.lock().await.insert(me);
     }
 
     /// Rule 4.
-    pub fn forget(&self, me: i32) {
-        if let Ok(mut current) = self.current.lock() {
-            current.remove(&me);
-        }
-        let pool = self.pools.lock().ok().and_then(|mut pools| pools.remove(&me));
+    pub async fn forget(&self, me: i32) {
+        self.current.lock().await.remove(&me);
+        let pool = self.pools.lock().await.remove(&me);
         if let Some(pool) = pool {
             tokio::spawn(async move { pool.close().await });
         }

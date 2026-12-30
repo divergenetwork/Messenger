@@ -36,7 +36,7 @@ pub async fn run(state: &State, registered: &Request, me: i32, sql: &str) -> Res
         return Err(Failure::Parameters("`sql` is empty".to_string()));
     }
     // Rule 1.
-    let stale = if state.readers.current(me) {
+    let stale = if state.readers.current(me).await {
         false
     } else {
         let pool = state.store.pool(&state.client).await?;
@@ -47,11 +47,11 @@ pub async fn run(state: &State, registered: &Request, me: i32, sql: &str) -> Res
         stale
     };
     // Rule 2: rules 3 and 4 are set on every connection as it is made.
-    let mut connection = state.readers.pool(&state.client, me)?.acquire().await?;
+    let mut connection = state.readers.pool(&state.client, me).await?.acquire().await?;
     if stale {
         views::grant(state.store.pool(&state.client).await?, registered, me).await?;
     }
-    state.readers.made(me);
+    state.readers.made(me).await;
     answer(&mut connection, sql).await
 }
 

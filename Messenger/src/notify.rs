@@ -34,10 +34,11 @@
 //!    an account ends at once: the store owes it nothing.
 
 use std::collections::HashMap;
-use std::sync::{Arc, Mutex};
+use std::sync::Arc;
 use std::time::{Duration, Instant};
 
 use diverge_sdk::civilization::reference;
+use tokio::sync::Mutex;
 
 use crate::failure::Failure;
 use crate::messenger::State;
@@ -60,8 +61,8 @@ pub struct Notifier {
 
 /// Start the agent's worker, or tell the one running to look again:
 /// rule 5.
-pub fn kick(state: &Arc<State>, agent: i32) {
-    let Ok(mut workers) = state.notify.workers.lock() else { return };
+pub async fn kick(state: &Arc<State>, agent: i32) {
+    let mut workers = state.notify.workers.lock().await;
     if let Some(again) = workers.get_mut(&agent) {
         *again = true;
         return;
@@ -72,8 +73,8 @@ pub fn kick(state: &Arc<State>, agent: i32) {
 
 /// Whether the agent's worker stops: it does unless it was kicked since
 /// it last looked, in which case it looks again.
-fn stops(state: &State, agent: i32) -> bool {
-    let Ok(mut workers) = state.notify.workers.lock() else { return true };
+async fn stops(state: &State, agent: i32) -> bool {
+    let mut workers = state.notify.workers.lock().await;
     match workers.get_mut(&agent) {
         Some(again) if *again => {
             *again = false;
@@ -88,10 +89,8 @@ fn stops(state: &State, agent: i32) -> bool {
 
 /// Mark the agent's worker as looking now: a kick from here on is
 /// one it has not seen.
-fn looking(state: &State, agent: i32) {
-    if let Ok(mut workers) = state.notify.workers.lock()
-        && let Some(again) = workers.get_mut(&agent)
-    {
+async fn looking(state: &State, agent: i32) {
+    if let Some(again) = state.notify.workers.lock().await.get_mut(&agent) {
         *again = false;
     }
 }
@@ -109,7 +108,7 @@ async fn work(state: Arc<State>, agent: i32) {
         if let Some(registered) = register::registered() {
             state.sync.maybe_waited(&state, registered).await;
         }
-        looking(&state, agent);
+        looking(&state, agent).await;
         let pending = match state.store.pool(&state.client).await {
             Ok(pool) => store::pending(pool, agent, INTERVAL).await,
             Err(failure) => Err(failure),
@@ -118,7 +117,7 @@ async fn work(state: Arc<State>, agent: i32) {
             Ok(Some(pending)) => pending,
             Ok(None) => {
                 // The agent is gone.
-                if stops(&state, agent) {
+                if stops(&state, agent).await {
                     return;
                 }
                 continue;
@@ -131,7 +130,7 @@ async fn work(state: Arc<State>, agent: i32) {
         };
         // Rules 2 and 3: nothing new, or nothing unread.
         if !pending.new || pending.unread == 0 {
-            if stops(&state, agent) {
+            if stops(&state, agent).await {
                 return;
             }
             continue;
@@ -181,7 +180,7 @@ pub async fn bootstrap(state: Arc<State>) {
         match owed {
             Ok(owed) => {
                 for agent in owed {
-                    kick(&state, agent);
+                    kick(&state, agent).await;
                 }
                 return;
             }

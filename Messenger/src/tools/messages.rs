@@ -133,7 +133,7 @@ pub async fn send_message(call: Call<'_>, parameters: SendMessage) -> Result<Val
         Key::Group(group) => Change::Group { group, members: recipients.iter().copied().chain([call.me]).collect() },
     });
     for &recipient in &recipients {
-        notify::kick(call.state, recipient);
+        notify::kick(call.state, recipient).await;
     }
     let sent = Sent { sender: call.me, group: match key { Key::Group(group) => Some(group), Key::Direct { .. } => None }, replied_to: parameters.messages_id_replied_to, content: parameters.content };
     match asks::asked(pool, &sent, &recipients).await {

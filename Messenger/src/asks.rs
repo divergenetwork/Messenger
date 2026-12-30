@@ -34,7 +34,8 @@
 //!    longer: only another message that asks makes a request.
 
 use std::collections::HashMap;
-use std::sync::{Arc, Mutex as Plain, PoisonError};
+use std::sync::atomic::{AtomicU64, Ordering};
+use std::sync::{Arc, Weak};
 
 use diverge_sdk::civilization::client::Cancel;
 use diverge_sdk::civilization::endpoints::requests::create;
@@ -59,32 +60,20 @@ pub const PREVIEW: usize = 200;
 /// The requests that stand, and the accounts connected.
 #[derive(Default)]
 pub struct Asks {
-    /// How many of the page's streams are open, by `users_id`: rule 2.
-    streams: Plain<HashMap<i32, usize>>,
+    /// What the open streams of the page hold between them, by `users_id`:
+    /// rule 2. It is gone with the last of them.
+    streams: Mutex<HashMap<i32, Weak<()>>>,
     /// The request that stands, by `users_id`: rule 3. Each is told
     /// apart from the one made after it by its number.
     standing: Mutex<HashMap<i32, (u64, Cancel)>>,
     /// The number the next request is given.
-    next: Plain<u64>,
+    next: AtomicU64,
 }
 
 /// One stream of the page, open: its account is connected while any
 /// is held. Rules 2 and 5.
 pub struct Connected {
-    state: Arc<State>,
-    user: i32,
-}
-
-impl Drop for Connected {
-    fn drop(&mut self) {
-        let mut streams = self.state.asks.streams.lock().unwrap_or_else(PoisonError::into_inner);
-        if let Some(open) = streams.get_mut(&self.user) {
-            *open -= 1;
-            if *open == 0 {
-                streams.remove(&self.user);
-            }
-        }
-    }
+    _open: Arc<()>,
 }
 
 impl Asks {
@@ -102,22 +91,22 @@ impl Asks {
     /// The user is connected by a stream of the page, for as long as
     /// what this answers is held. The first withdraws its request:
     /// rule 5.
-    pub fn connected(state: &Arc<State>, user: i32) -> Connected {
-        let first = {
-            let mut streams = state.asks.streams.lock().unwrap_or_else(PoisonError::into_inner);
-            let open = streams.entry(user).or_default();
-            *open += 1;
-            *open == 1
-        };
-        if first {
-            tokio::spawn(withdraw(state.clone(), user));
+    pub async fn connected(state: &Arc<State>, user: i32) -> Connected {
+        let mut streams = state.asks.streams.lock().await;
+        if let Some(open) = streams.get(&user).and_then(Weak::upgrade) {
+            return Connected { _open: open };
         }
-        Connected { state: state.clone(), user }
+        let open = Arc::new(());
+        streams.retain(|_, open| open.strong_count() > 0);
+        streams.insert(user, Arc::downgrade(&open));
+        drop(streams);
+        tokio::spawn(withdraw(state.clone(), user));
+        Connected { _open: open }
     }
 
     /// Whether the user has the page open: rule 2.
-    fn is_connected(&self, user: i32) -> bool {
-        self.streams.lock().unwrap_or_else(PoisonError::into_inner).contains_key(&user)
+    async fn is_connected(&self, user: i32) -> bool {
+        self.streams.lock().await.get(&user).is_some_and(|open| open.strong_count() > 0)
     }
 }
 
@@ -145,7 +134,7 @@ pub async fn asked(pool: &PgPool, sent: &Sent, recipients: &[i32]) -> Result<Vec
 /// A message asked `user`: rules 2, 3 and 4. Its request, made again
 /// of what is unread now, unless the user is connected.
 pub async fn ask(state: Arc<State>, user: i32, sent: Sent) {
-    if state.asks.is_connected(user) {
+    if state.asks.is_connected(user).await {
         return;
     }
     let outcome = async {
@@ -219,7 +208,7 @@ pub async fn bootstrap(state: Arc<State>) {
 /// Boxed, since a request let go is made again from within [`make`].
 fn again<'a>(state: &'a Arc<State>, pool: &'a PgPool, user: i32, preview: Option<String>) -> BoxFuture<'a, Result<(), Failure>> {
     Box::pin(async move {
-        if state.asks.is_connected(user) {
+        if state.asks.is_connected(user).await {
             return Ok(());
         }
         let statement = format!("SELECT preview FROM messenger.asked WHERE user_id = $1 AND EXISTS ({})", store::unread("$1"));
@@ -246,7 +235,7 @@ async fn make(state: &Arc<State>, pool: &PgPool, user: i32, preview: &str) -> Re
     let mut standing = state.asks.standing.lock().await;
     // Rule 2, again, now that no other request of the user is being made:
     // connected meanwhile, the request is not owed.
-    if state.asks.is_connected(user) {
+    if state.asks.is_connected(user).await {
         sqlx::query("DELETE FROM messenger.asked WHERE user_id = $1").bind(user).execute(pool).await?;
         return Ok(());
     }
@@ -254,11 +243,7 @@ async fn make(state: &Arc<State>, pool: &PgPool, user: i32, preview: &str) -> Re
         let _ = cancel.cancel().await;
     }
     let (mut said, cancel) = state.civilization.ask(&state.client, Identity { issuer, subject }, &text).await?;
-    let number = {
-        let mut next = state.asks.next.lock().unwrap_or_else(PoisonError::into_inner);
-        *next += 1;
-        *next
-    };
+    let number = state.asks.next.fetch_add(1, Ordering::Relaxed);
     standing.insert(user, (number, cancel));
     drop(standing);
     let (state, preview) = (state.clone(), preview.to_string());
@@ -400,6 +385,20 @@ fn text(preview: &str, unread: &Unread, link: Option<&str>) -> String {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[tokio::test]
+    async fn a_user_is_connected_until_its_last_stream_ends() {
+        let state = Arc::new(State::default());
+        let one = Asks::connected(&state, 1).await;
+        let two = Asks::connected(&state, 1).await;
+        assert!(state.asks.is_connected(1).await && !state.asks.is_connected(2).await);
+        drop(one);
+        assert!(state.asks.is_connected(1).await);
+        drop(two);
+        assert!(!state.asks.is_connected(1).await);
+        let _again = Asks::connected(&state, 1).await;
+        assert!(state.asks.is_connected(1).await);
+    }
 
     #[test]
     fn a_long_message_is_cut_on_one_line() {
