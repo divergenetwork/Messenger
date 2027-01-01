@@ -149,7 +149,7 @@ and rules. None holds a secret or a user's data.
 | `src/views.rs` | one set of views, made with the store; no grants, and no version per user |
 | `src/readers.rs` | one shared pool, in place of one per user |
 | `src/query.rs` | the transaction above |
-| `src/register.rs` | no longer keeps what was needed to compute a role's name |
+| `src/register.rs` | its comment on `role_name`; the registration itself is still used |
 | `reports/TOOLS.md` | what the caller is told, and what is true |
 
 A store made by an earlier Messenger keeps its data: the rules are added
